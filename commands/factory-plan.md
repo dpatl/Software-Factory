@@ -1,0 +1,25 @@
+---
+description: Turn accepted opportunities into a draft task plan, then stop for approval
+argument-hint: "[opportunity seq numbers, e.g. 1-5; default: the next accepted one]"
+---
+
+Plan work for: $ARGUMENTS
+
+1. Read `factory/config.json`. Pick the opportunities to plan: the ones named in
+   the arguments, otherwise the lowest-`seq` opportunity with `status = 'accepted'`.
+   Only `accepted` opportunities can be planned; if one named is still `proposed`,
+   say to run `/factory-evaluate` first.
+2. Map: log a run (`stage = 'map'`) and launch `codebase-mapper` to write or
+   refresh `factory/CODEBASE.md`. Skip this if the file is newer than the last
+   merged change.
+3. Plan: for each opportunity in `seq` order, log a run (`stage = 'plan'`) and
+   launch `task-planner` with its id. Plan them one after another, not in
+   parallel, so later plans can depend on earlier tasks.
+4. Check the result yourself: every new task has a spec and testable acceptance
+   criteria, dependencies point at real tasks, and there are no cycles
+   (a recursive query over `factory_task_deps`). Fix or re-run what fails.
+5. Show the owner the plan: tasks in execution order with dependencies, any
+   "Decision needed" items first, and a rough size for the whole plan.
+6. STOP. Do not start implementation. Tell the owner to reply with approval or
+   changes, or to run `/factory-approve`. This is the factory's one routine human
+   gate.
