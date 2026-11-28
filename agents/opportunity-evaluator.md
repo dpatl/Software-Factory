@@ -21,9 +21,17 @@ Input: an opportunity id.
 3. Decide. Reject only when return is 2 or lower, or when risk is 4 or higher and
    return is 3 or lower. Otherwise accept. An opportunity that other accepted
    opportunities depend on is accepted even if its own return looks low.
-4. Write `roi_score`, `cost_score`, `risk_score`, `status` (`accepted` or
+4. Choose `tags` from the vocabulary in `factory/config.json`: exactly one
+   `area:` and one `type:`, plus every `source:` that applies.
+5. Write `tags`, `roi_score`, `cost_score`, `risk_score`, `status` (`accepted` or
    `rejected`), `eval_notes` (three or four sentences: the reasoning, the main
    risk, and what it depends on) and `updated_at = now()`.
 
-Return one line: id, decision, the three scores, and the main reason.
+Return one line: id, decision, the three scores, the tags, and the main reason.
 Do not create tasks. Do not write code.
+
+## Tracing
+
+You are given a span id and a trace id. Log progress to `factory_events` as
+`factory/TRACING.md` describes (three to eight one-sentence events, plus any
+warning or error). The orchestrator closes your span; you do not.

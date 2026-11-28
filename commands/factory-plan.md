@@ -3,6 +3,14 @@ description: Turn accepted opportunities into a draft task plan, then stop for a
 argument-hint: "[opportunity seq numbers, e.g. 1-5; default: the next accepted one]"
 ---
 
+## Tracing
+
+Before anything else, read `factory/TRACING.md` and follow it for this whole
+command: open a trace with a root span, open and close one span per subagent
+launch or check, record the usage the Agent tool reports and the hypothetical
+cost, and log an event at each transition. End your report with the trace id,
+total time, total tokens and total hypothetical cost.
+
 Plan work for: $ARGUMENTS
 
 1. Read `factory/config.json`. Pick the opportunities to plan: the ones named in

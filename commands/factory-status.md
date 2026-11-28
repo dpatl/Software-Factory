@@ -13,4 +13,10 @@ change nothing.
 4. The last ten rows of `factory_runs`, newest first, and any stage that failed
    in the last 24 hours.
 
+5. Anything running right now: spans with `status = 'started'`, how long each has
+   been running, and its latest event from `factory_events`. Flag any span
+   started more than an hour ago as probably abandoned.
+6. Totals from `factory_run_facts` where `kind = 'stage'`: time, tokens and
+   hypothetical cost overall, by stage, and by tag (`factory_tag_metrics`).
+
 End with one line: the single most useful thing the owner could do next.

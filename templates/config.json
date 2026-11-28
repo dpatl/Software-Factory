@@ -8,5 +8,50 @@
     "lint": null,
     "typecheck": null,
     "test": null
+  },
+  "cost": {
+    "default_model": "claude-fable-5-2",
+    "assumed_input_share": 0.9,
+    "usd_per_million_tokens": {
+      "claude-fable-5-2": {
+        "input": 8,
+        "output": 40
+      },
+      "claude-opus-5-5": {
+        "input": 4,
+        "output": 20
+      },
+      "claude-sonnet-5-5": {
+        "input": 2,
+        "output": 10
+      }
+    },
+    "note": "Hypothetical API list prices, read 2026-11-27. Update when prices change."
+  },
+  "tags": {
+    "area": [
+      "infra",
+      "ingestion",
+      "extraction",
+      "matching",
+      "data-model",
+      "frontend",
+      "ops"
+    ],
+    "type": [
+      "feature",
+      "fix",
+      "chore",
+      "investigation",
+      "test"
+    ],
+    "source": [
+      "tiktok",
+      "instagram",
+      "reddit",
+      "blogs",
+      "reviews",
+      "health-dept"
+    ]
   }
 }
