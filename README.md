@@ -35,7 +35,8 @@ Task: `draft` → `approved` → `in_progress` → `in_review` → `done`, or `b
    Claude "add an opportunity: ...").
 2. Approve the task plan after `/factory-plan`.
 3. Answer when a task is `blocked`. Then set it back to `approved`.
-4. Review pull requests while `auto_merge` is `false` in `factory/config.json`.
+4. Nothing else by default: `auto_merge` is `true`, so passing work merges on its
+   own. Set it to `false` in `factory/config.json` to review pull requests yourself.
 
 ## New project vs existing project
 
@@ -44,11 +45,28 @@ Only the first step of `/factory-plan` differs. `codebase-mapper` writes
 empty repo it records the product brief and the proposed stack instead. Every
 later stage reads that file, so the rest of the pipeline is the same.
 
+## Observability and analysis
+
+Everything the factory does is traced in Supabase; see `templates/TRACING.md`.
+
+- `factory_runs` holds one span per agent step, grouped into a trace per command,
+  with duration, tokens, tool calls and a hypothetical cost.
+- `factory_events` is the live feed of what each agent is doing inside a span.
+- `tags` on opportunities and tasks (`area:`, `type:`, `source:`) let you segment
+  everything. The vocabulary is in `factory/config.json`.
+- Views for analysis: `factory_run_facts` (one row per span with its opportunity,
+  task and tags) and `factory_tag_metrics` (time, tokens and cost per tag).
+
+Cost is hypothetical: tokens times the API list prices in `factory/config.json`.
+It is for comparing features, not a bill, and it ignores cache discounts and the
+orchestrator's own tokens.
+
 ## Layout of this repo
 
 - `agents/` - the seven subagents.
 - `commands/` - the five slash commands.
 - `templates/config.json` - starting settings for a project.
+- `templates/TRACING.md` - the tracing, cost and tagging rules every agent follows.
 - `supabase/schema.sql` - the state tables.
 - `install.sh` - copies agents and commands into a project.
 
@@ -72,3 +90,5 @@ shared and separated by the `project` column.
 - `max_tasks_per_run`: how many tasks one `/factory-run` works through.
 - `checks`: the lint, type-check and test commands. Filled in by the first
   task that sets up the project.
+- `cost`: price per million tokens by model, used for the hypothetical cost.
+- `tags`: the allowed tag values.

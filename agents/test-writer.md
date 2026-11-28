@@ -26,3 +26,9 @@ your reply under "Needs manual or UX check" so the validator covers it.
 
 Return: the test files written, which criterion each covers, and the failing
 output's last lines.
+
+## Tracing
+
+You are given a span id and a trace id. Log progress to `factory_events` as
+`factory/TRACING.md` describes (three to eight one-sentence events, plus any
+warning or error). The orchestrator closes your span; you do not.

@@ -3,6 +3,14 @@ description: Build approved tasks - tests, implementation, checks, review, UX ch
 argument-hint: "[max number of tasks; default from factory/config.json]"
 ---
 
+## Tracing
+
+Before anything else, read `factory/TRACING.md` and follow it for this whole
+command: open a trace with a root span, open and close one span per subagent
+launch or check, record the usage the Agent tool reports and the hypothetical
+cost, and log an event at each transition. End your report with the trace id,
+total time, total tokens and total hypothetical cost.
+
 Run the factory. Task limit: $ARGUMENTS (default `max_tasks_per_run`).
 
 You are the orchestrator. Subagents cannot launch other subagents, so you launch

@@ -20,7 +20,9 @@ Input: an opportunity id.
    If a task cannot be given testable acceptance criteria, split it or turn the
    unknown into a short investigation task whose deliverable is a written finding.
 3. Insert the tasks into `factory_tasks` with `status = 'draft'`,
-   `created_by = 'planner'`.
+   `created_by = 'planner'`, and `tags` set as `factory/TRACING.md` describes
+   (inherit the opportunity's `area:` and `source:` tags, add the task's own
+   `type:`).
 4. Insert dependencies into `factory_task_deps`. Only add a dependency when the
    task truly cannot start without the other one. Check there are no cycles.
 5. Set `priority` so that tasks which unblock the most other tasks come first
@@ -32,4 +34,10 @@ If the opportunity needs a decision only the owner can make (a stack choice, a
 trade-off with real cost), put the question at the top of the first task's `spec`
 under "Decision needed" with your recommendation, rather than deciding silently.
 
-Return the task list as a table: id, title, depends on, priority.
+Return the task list as a table: id, title, tags, depends on, priority.
+
+## Tracing
+
+You are given a span id and a trace id. Log progress to `factory_events` as
+`factory/TRACING.md` describes (three to eight one-sentence events, plus any
+warning or error). The orchestrator closes your span; you do not.

@@ -25,3 +25,9 @@ If the lint, type-check and test commands are known, write them into
 `factory/config.json` under `checks`.
 
 Commit the file on the current branch. Return a five-line summary.
+
+## Tracing
+
+You are given a span id and a trace id. Log progress to `factory_events` as
+`factory/TRACING.md` describes (three to eight one-sentence events, plus any
+warning or error). The orchestrator closes your span; you do not.

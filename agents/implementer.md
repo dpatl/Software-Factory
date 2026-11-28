@@ -26,3 +26,9 @@ If you need a credential, a decision, or access you do not have, stop and reply
 `BLOCKED: <the specific question for the owner>`.
 
 Return: what changed, the final check output's last lines, and any follow-ups.
+
+## Tracing
+
+You are given a span id and a trace id. Log progress to `factory_events` as
+`factory/TRACING.md` describes (three to eight one-sentence events, plus any
+warning or error). The orchestrator closes your span; you do not.
