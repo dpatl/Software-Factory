@@ -35,7 +35,8 @@ Task: `draft` → `approved` → `in_progress` → `in_review` → `done`, or `b
    Claude "add an opportunity: ...").
 2. Approve the task plan after `/factory-plan`.
 3. Answer when a task is `blocked`. Then set it back to `approved`.
-4. Review pull requests while `auto_merge` is `false` in `factory/config.json`.
+4. Nothing else by default: `auto_merge` is `true`, so passing work merges on its
+   own. Set it to `false` in `factory/config.json` to review pull requests yourself.
 
 ## New project vs existing project
 

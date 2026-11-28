@@ -1,7 +1,7 @@
 {
   "project": "nyc-cafe-finder",
   "supabase_project_id": "uxyvxepuscjnqdboptzg",
-  "auto_merge": false,
+  "auto_merge": true,
   "max_attempts_per_task": 2,
   "max_tasks_per_run": 3,
   "checks": {
