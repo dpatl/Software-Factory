@@ -53,7 +53,7 @@ create table if not exists public.factory_runs (
   opportunity_id bigint references public.factory_opportunities(id) on delete set null,
   task_id bigint references public.factory_tasks(id) on delete set null,
   stage text not null
-    check (stage in ('map','evaluate','plan','test','implement','checks','review','ux','merge')),
+    check (stage in ('map','evaluate','plan','test','implement','checks','review','ux','merge','run','report')),
   agent text,
   status text not null check (status in ('started','passed','failed','blocked')),
   summary text,
@@ -127,3 +127,9 @@ from public.factory_run_facts f
 cross join lateral unnest(f.tags) as tag
 where f.kind = 'stage'
 group by f.project, tag;
+
+-- Upgrade for existing installs: allow the 'run' (root span of /factory-run)
+-- and 'report' (reporter agent, /factory-report) stages.
+alter table public.factory_runs drop constraint if exists factory_runs_stage_check;
+alter table public.factory_runs add constraint factory_runs_stage_check
+  check (stage in ('map','evaluate','plan','test','implement','checks','review','ux','merge','run','report'));

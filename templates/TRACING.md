@@ -7,7 +7,8 @@ later analysis are built on it, so tracing is part of the work, not an extra.
 
 - **Trace.** One slash command invocation = one trace. At the start, get an id
   with `select gen_random_uuid()` and insert the root span: `kind = 'command'`,
-  `stage` = the command's stage, `agent = 'orchestrator'`, `status = 'started'`,
+  `stage` = the command's stage (`run` for `/factory-run`, `report` for
+  `/factory-report`), `agent = 'orchestrator'`, `status = 'started'`,
   `trace_id`.
 - **Span.** Each subagent launch, and each check the orchestrator runs itself, is
   one span: `kind = 'stage'`, the same `trace_id`, `parent_run_id` = the root
