@@ -68,6 +68,10 @@ lost. Move on to the next ready task that does not depend on this one.
 
 ## Finish
 
-Stop at the task limit or when nothing is ready. Report: tasks done (with pull
-request links), tasks blocked (with the question for each), new tasks and
-opportunities created, and what `/factory-run` would pick up next.
+Stop at the task limit or when nothing is ready. Then refresh the owner's report
+(`stage = 'report'`): launch `reporter` with this run's trace id, open a pull
+request from its branch and merge it like any other (it touches only
+`factory/REPORT.md`). Finally report: tasks done (with pull request links),
+tasks blocked (with the question for each), new tasks and opportunities
+created, what `/factory-run` would pick up next, and the link to
+`factory/REPORT.md`.
