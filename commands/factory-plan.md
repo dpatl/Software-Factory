@@ -1,7 +1,14 @@
 ---
 description: Turn accepted opportunities into a draft task plan, then stop for approval
-argument-hint: "[opportunity seq numbers, e.g. 1-5; default: the next accepted one]"
+argument-hint: "[project] [opportunity seq numbers, e.g. 1-5; default: the next accepted one]"
 ---
+
+## Project
+
+Before anything else, read `factory/PROJECTS.md` and settle which ONE project
+this command is for. Everything below is scoped to that project: its rows
+(`project = '<project>'`), its `<project folder>` and its checks. Name the
+project in every subagent prompt.
 
 ## Tracing
 
@@ -11,14 +18,14 @@ launch or check, record the usage the Agent tool reports and the hypothetical
 cost, and log an event at each transition. End your report with the trace id,
 total time, total tokens and total hypothetical cost.
 
-Plan work for: $ARGUMENTS
+Plan work for: $ARGUMENTS (an optional project name, then opportunity numbers)
 
-1. Read `factory/config.json`. Pick the opportunities to plan: the ones named in
+1. Read `<project folder>/config.json`. Pick the opportunities to plan: the ones named in
    the arguments, otherwise the lowest-`seq` opportunity with `status = 'accepted'`.
    Only `accepted` opportunities can be planned; if one named is still `proposed`,
    say to run `/factory-evaluate` first.
 2. Map: log a run (`stage = 'map'`) and launch `codebase-mapper` to write or
-   refresh `factory/CODEBASE.md`. Skip this if the file is newer than the last
+   refresh `<project folder>/CODEBASE.md`. Skip this if the file is newer than the last
    merged change.
 3. Plan: for each opportunity in `seq` order, log a run (`stage = 'plan'`) and
    launch `task-planner` with its id. Plan them one after another, not in

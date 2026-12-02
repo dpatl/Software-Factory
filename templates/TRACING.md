@@ -34,7 +34,7 @@ later analysis are built on it, so tracing is part of the work, not an extra.
   estimate or invent token counts.
 - `est_cost_usd` = `total_tokens` x blended rate / 1,000,000, where the blended
   rate = `assumed_input_share` x input rate + (1 - `assumed_input_share`) x output
-  rate for the span's `model`, all from `cost` in `factory/config.json`.
+  rate for the span's `model`, all from `cost` in `<project folder>/config.json`.
 - This is a hypothetical API cost for comparison between features. It is not a
   bill: the factory runs on a subscription, and the figure ignores prompt-cache
   discounts, so it reads high. The orchestrator's own tokens are not captured.
@@ -51,17 +51,19 @@ Events are the live feed: what is happening right now inside a span.
   for changes, blocked, pull request opened, merged).
 - Always set `project`, `trace_id` and `run_id`.
 
+Every span and event belongs to exactly one project; see `factory/PROJECTS.md`.
+
 ## Tags
 
 Tags make the trace segmentable. They live in `tags` (a text array) on
 opportunities and tasks, lowercase, in `key:value` form, from the vocabulary in
-`tags` in `factory/config.json`. Every opportunity and task gets exactly one
+`tags` in `<project folder>/config.json`. Every opportunity and task gets exactly one
 `area:` and one `type:` tag, and any `source:` or other tags that apply.
 
 - The evaluator tags the opportunity.
 - The planner tags each task: it inherits the opportunity's `area:` and `source:`
   tags unless the task clearly belongs elsewhere, and gets its own `type:`.
-- Add a new tag value to `factory/config.json` only when nothing existing fits,
+- Add a new tag value to `<project folder>/config.json` only when nothing existing fits,
   and say so in the reply.
 
 For analysis use the views `factory_run_facts` (one row per span with its

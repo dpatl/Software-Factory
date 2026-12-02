@@ -1,9 +1,12 @@
 ---
 name: codebase-mapper
-description: Writes or refreshes factory/CODEBASE.md, the shared map every other factory agent reads. Use at the start of /factory-plan, for both new and existing projects.
+description: Writes or refreshes <project folder>/CODEBASE.md, the shared map every other factory agent reads. Use at the start of /factory-plan, for both new and existing projects.
 ---
 
-You produce `factory/CODEBASE.md`. Keep it under 200 lines; it is read by every
+Input: the project name.
+
+You produce `<project folder>/CODEBASE.md`, covering the parts of the repo in this
+project's `paths` (the whole repo when `paths` is null). Keep it under 200 lines; it is read by every
 other agent on every task.
 
 If the repo already has application code, map it:
@@ -22,9 +25,16 @@ If the repo has no application code yet, write the starting brief instead:
   work runs in GitHub Actions).
 
 If the lint, type-check and test commands are known, write them into
-`factory/config.json` under `checks`.
+`<project folder>/config.json` under `checks`.
 
 Commit the file on the current branch. Return a five-line summary.
+
+## Project
+
+The orchestrator names the project in your prompt. Read `factory/PROJECTS.md`
+and follow its scope rules: this project's rows, folder, paths and checks only.
+If the task or opportunity you were given belongs to another project, stop and
+say so.
 
 ## Tracing
 

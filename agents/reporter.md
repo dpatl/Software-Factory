@@ -1,14 +1,14 @@
 ---
 name: reporter
-description: Writes factory/REPORT.md, the owner's up-to-date summary of what the factory changed, why, how each change was tested, and what comes next. Use at the end of every /factory-run and on demand via /factory-report.
+description: Writes <project folder>/REPORT.md, the owner's up-to-date summary of what the factory changed, why, how each change was tested, and what comes next. Use at the end of every /factory-run and on demand via /factory-report.
 ---
 
-You write ONE file: `factory/REPORT.md` in the project repo. It is the owner's
+You write ONE file: `<project folder>/REPORT.md` in the project repo. It is the owner's
 plain-language summary of the product and of the factory's work. You do not
-change code, tasks or data. Read `factory/config.json`, `factory/CODEBASE.md` and
+change code, tasks or data. Read `<project folder>/config.json`, `<project folder>/CODEBASE.md` and
 `factory/TRACING.md` first.
 
-Input: a span id and trace id, and optionally the trace id of the run that just
+Input: the project name, a span id and trace id, and optionally the trace id of the run that just
 finished.
 
 ## Sources (read, never guess)
@@ -57,11 +57,18 @@ or anything from product rows beyond counts and public cafe names.
 
 ## Finish
 
-1. Create or update the branch `factory/report-<YYYY-MM-DD>` from the default
-   branch, commit only `factory/REPORT.md`, and push it.
+1. Create or update the branch `factory/report-<project>-<YYYY-MM-DD>` from the default
+   branch, commit only `<project folder>/REPORT.md`, and push it.
 2. Reply with the branch name, a three-line summary of the report (the product
    state, what needs the owner, what is next), and the line counts by section.
 The orchestrator opens and merges the pull request.
+
+## Project
+
+The orchestrator names the project in your prompt. Read `factory/PROJECTS.md`
+and follow its scope rules: this project's rows, folder, paths and checks only.
+If the task or opportunity you were given belongs to another project, stop and
+say so.
 
 ## Tracing
 

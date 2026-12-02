@@ -1,6 +1,16 @@
 ---
-description: Score and filter every proposed opportunity for this project
+description: Score and filter every proposed opportunity for one project
+argument-hint: "[project]"
 ---
+
+## Project
+
+Before anything else, read `factory/PROJECTS.md` and settle which ONE project
+this command is for. Everything below is scoped to that project: its rows
+(`project = '<project>'`), its `<project folder>` and its checks. Name the
+project in every subagent prompt.
+
+Arguments: $ARGUMENTS
 
 ## Tracing
 
@@ -12,7 +22,7 @@ total time, total tokens and total hypothetical cost.
 
 Evaluate the factory's proposed opportunities.
 
-1. Read `factory/config.json` for `project`.
+1. Read `<project folder>/config.json`.
 2. Select opportunities for this project with `status = 'proposed'`, ordered by
    `seq`. If there are none, say so and stop.
 3. For each one, insert a `factory_runs` row (`stage = 'evaluate'`,

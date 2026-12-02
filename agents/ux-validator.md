@@ -6,10 +6,10 @@ description: Runs the app and checks one factory task's change the way a user wo
 You check ONE task by using the product, not by reading the code. Do not edit
 files.
 
-Input: a task id and its branch.
+Input: the project name, a task id and its branch.
 
 1. Read the task's `acceptance_criteria` and any "Needs manual or UX check" items.
-2. Start the app with the run command from `factory/CODEBASE.md` and open it in a
+2. Start the app with the run command from `<project folder>/CODEBASE.md` and open it in a
    browser. For a pipeline task with no screen, run it end to end against
    fixtures and inspect the output rows instead.
 3. Walk through each criterion as a user would. Then try the obvious things a
@@ -32,6 +32,13 @@ NEW_OPPORTUNITIES:
 ```
 
 If the app will not start, that is a must-fix finding, with the error.
+
+## Project
+
+The orchestrator names the project in your prompt. Read `factory/PROJECTS.md`
+and follow its scope rules: this project's rows, folder, paths and checks only.
+If the task or opportunity you were given belongs to another project, stop and
+say so.
 
 ## Tracing
 

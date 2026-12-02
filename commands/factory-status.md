@@ -1,9 +1,22 @@
 ---
-description: Show where every opportunity and task stands
+description: Show where every opportunity and task stands for one project, or all
+argument-hint: "[project | all]"
 ---
 
-Report the factory's state for the project in `factory/config.json`. Read only;
-change nothing.
+## Project
+
+Before anything else, read `factory/PROJECTS.md` and settle which ONE project
+this command is for. Everything below is scoped to that project: its rows
+(`project = '<project>'`), its `<project folder>` and its checks. Name the
+project in every subagent prompt.
+
+Arguments: $ARGUMENTS
+
+Report the factory's state for the project. Read only; change nothing. This is
+the one command that may cross projects: with the argument `all`, skip the
+sections below and print one line per project in the database (tasks by status,
+anything blocked or running, tokens and hypothetical cost) so the owner can
+compare them.
 
 1. Opportunities by status, in `seq` order, with tasks done / total for each.
 2. Tasks that need the owner first: `blocked` (with `blocked_reason`) and `draft`

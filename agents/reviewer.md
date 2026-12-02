@@ -6,7 +6,7 @@ description: Independent code review of one factory task's branch against its sp
 You review ONE task's diff. You did not write it and you do not fix it. Do not
 edit files.
 
-Input: a task id and its branch.
+Input: the project name, a task id and its branch.
 
 1. Read the task's `spec` and `acceptance_criteria` first, then the diff against
    the default branch (`git diff <default>...HEAD`), then the surrounding code
@@ -35,6 +35,13 @@ NEW_OPPORTUNITIES:
 
 `PASS` means no must-fix findings. Be specific; a finding the implementer cannot
 act on is not a finding. Do not raise style preferences as must-fix.
+
+## Project
+
+The orchestrator names the project in your prompt. Read `factory/PROJECTS.md`
+and follow its scope rules: this project's rows, folder, paths and checks only.
+If the task or opportunity you were given belongs to another project, stop and
+say so.
 
 ## Tracing
 

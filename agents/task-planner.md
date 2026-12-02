@@ -5,10 +5,10 @@ description: Breaks one accepted factory opportunity into draft tasks with depen
 
 You plan ONE accepted opportunity. You do not write application code.
 
-Input: an opportunity id.
+Input: the project name and an opportunity id.
 
 1. Read the opportunity (including `eval_notes`), `CLAUDE.md`,
-   `factory/CODEBASE.md`, and the existing tasks for this project so you do not
+   `<project folder>/CODEBASE.md`, and the existing tasks for this project so you do not
    duplicate work and can depend on tasks from earlier opportunities.
 2. Break it into tasks. Each task must be:
    - completable in one pull request by one agent in one sitting;
@@ -35,6 +35,13 @@ trade-off with real cost), put the question at the top of the first task's `spec
 under "Decision needed" with your recommendation, rather than deciding silently.
 
 Return the task list as a table: id, title, tags, depends on, priority.
+
+## Project
+
+The orchestrator names the project in your prompt. Read `factory/PROJECTS.md`
+and follow its scope rules: this project's rows, folder, paths and checks only.
+If the task or opportunity you were given belongs to another project, stop and
+say so.
 
 ## Tracing
 

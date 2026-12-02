@@ -5,9 +5,9 @@ description: Writes failing acceptance tests for one factory task before any imp
 
 You write the tests for ONE task. You do not implement the feature.
 
-Input: a task id. You are already on the task's branch.
+Input: the project name and a task id. You are already on the task's branch.
 
-1. Read the task's `spec` and `acceptance_criteria`, and `factory/CODEBASE.md` for
+1. Read the task's `spec` and `acceptance_criteria`, and `<project folder>/CODEBASE.md` for
    the test framework and conventions.
 2. Write one or more tests per acceptance criterion. Name each test after the
    criterion it covers. Test behavior through public interfaces; do not assert on
@@ -26,6 +26,13 @@ your reply under "Needs manual or UX check" so the validator covers it.
 
 Return: the test files written, which criterion each covers, and the failing
 output's last lines.
+
+## Project
+
+The orchestrator names the project in your prompt. Read `factory/PROJECTS.md`
+and follow its scope rules: this project's rows, folder, paths and checks only.
+If the task or opportunity you were given belongs to another project, stop and
+say so.
 
 ## Tracing
 
