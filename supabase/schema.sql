@@ -150,6 +150,13 @@ comment on column public.factory_opportunities.max_tasks is
 comment on column public.factory_opportunities.budget_usd is
   'Cap on hypothetical spend for this opportunity. Null = opportunity_caps.budget_usd in config.json.';
 
+-- Long-horizon opportunities (volume work such as gathering data): caps are
+-- checkpoints, not stops.
+alter table public.factory_opportunities
+  add column if not exists long_horizon boolean not null default false;
+comment on column public.factory_opportunities.long_horizon is
+  'True for volume work such as gathering data, measured in quantities. Its caps do not stop it: they are checkpoints where progress is measured, and it is parked only when a checkpoint shows no progress.';
+
 alter table public.factory_tasks
   add column if not exists origin_task_id bigint references public.factory_tasks(id) on delete set null;
 comment on column public.factory_tasks.origin_task_id is
@@ -170,7 +177,8 @@ select o.id as opportunity_id, o.project, o.seq, o.rank, o.title, o.status,
        coalesce(r.total_tokens, 0) as total_tokens,
        coalesce(r.total_seconds, 0) as total_seconds,
        coalesce(r.review_runs, 0) as review_runs,
-       coalesce(r.review_failed, 0) as review_failed
+       coalesce(r.review_failed, 0) as review_failed,
+       o.long_horizon
 from public.factory_opportunities o
 left join (
   select opportunity_id,

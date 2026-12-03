@@ -39,7 +39,8 @@ Evaluate the factory's opportunities, then rank everything that is open.
    evaluator to write scores, `done_criteria` and caps but to leave `status` as
    it is.
 4. When each returns, confirm the opportunity row now has three scores,
-   `done_criteria`, `max_tasks`, `budget_usd`, a status and `eval_notes`. Update
+   `done_criteria`, `max_tasks`, `budget_usd`, `long_horizon`, a status and
+   `eval_notes`. Update
    the run row to `passed` with the agent's one-line result and
    `finished_at = now()`. If the agent did not finish, mark the run `failed`
    with the reason and leave the opportunity as it was.
@@ -54,7 +55,7 @@ Evaluate the factory's opportunities, then rank everything that is open.
    opportunities share the same `roi_score`, say so plainly in the report and
    re-launch the evaluator on the tied ones with the instruction to break the
    tie; do this once.
-7. Print a table in rank order: rank, seq, title, return, cost, risk, caps,
-   decision, main reason. Show each opportunity's `done_criteria` under it. Then
+7. Print a table in rank order: rank, seq, title, return, cost, risk, caps
+   (marked "checkpoints" where `long_horizon` is true), decision, main reason. Show each opportunity's `done_criteria` under it. Then
    say which opportunity `/factory-plan` will take first, and ask the owner to
    correct any finish line or cap that looks wrong (they own both).

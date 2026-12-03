@@ -42,7 +42,7 @@ existed may not have them; use the default then.
 
 Claim the next task in ONE statement, so that two runs on the same project can
 never take the same task. A task is only ready while its opportunity is under
-both of its caps:
+both of its caps, or is marked `long_horizon`:
 
 ```sql
 update factory_tasks t
@@ -56,8 +56,9 @@ where t.id = (
     and exists (
       select 1 from factory_opportunity_progress g
       where g.opportunity_id = c.opportunity_id
-        and g.tasks_worked < coalesce(g.max_tasks, <opportunity_caps.max_tasks>)
-        and g.spent_usd < coalesce(g.budget_usd, <opportunity_caps.budget_usd>))
+        and (g.long_horizon
+          or (g.tasks_worked < coalesce(g.max_tasks, <opportunity_caps.max_tasks>)
+              and g.spent_usd < coalesce(g.budget_usd, <opportunity_caps.budget_usd>))))
   order by c.priority, c.id
   limit 1 for update of c skip locked)
 returning t.id, t.title;
@@ -74,6 +75,41 @@ tasks worked, spend, what its `done_criteria` still lack, and the choice: raise
 the cap, close it as it stands, or re-plan what is left. Never raise a cap
 yourself. A general "keep building without approvals" from the owner does not
 raise caps.
+
+## Long-horizon opportunities
+
+Some work is meant to run long: gathering data, processing a backlog, anything
+whose finish line is a quantity and where each task adds measurable units. An
+opportunity with `long_horizon = true` is not stopped by its caps. Its caps are
+**checkpoints** instead: what matters is not how much it has spent but whether
+the spending still buys progress.
+
+- **When.** After each merge on a long-horizon opportunity, check whether
+  `tasks_worked` has passed another multiple of its `max_tasks`, or `spent_usd`
+  another multiple of its `budget_usd` (the config defaults when null), since
+  its last checkpoint event.
+- **Measure.** At a checkpoint, measure every `done_criteria` quantity with a
+  query and log one `info` event on the opportunity:
+  `message = 'Checkpoint <n> for opportunity <id>'`,
+  `data = {"checkpoint": n, "opportunity_id": id, "tasks_worked": .., "spent_usd": .., "measures": {"<criterion>": <number>, ...}}`.
+  Compare with the previous checkpoint's `measures` (the first compares with
+  the numbers in `eval_notes` or `done_criteria` at the start).
+- **Still moving** (any measure moved at least 10% of the way from its previous
+  value to its target): carry on. Put the checkpoint in the final report as
+  units gained per task and per dollar since the last one, so the owner can see
+  the trend.
+- **Stalled** (no measure moved that much): the work has hit diminishing
+  returns or the approach has stopped working. Set `long_horizon = false`,
+  which puts the opportunity back under its caps and so parks it, add a line
+  to `eval_notes` (`Parked at checkpoint <n>: <what stopped moving>`), log a
+  `warn` event, and ask the owner in the final report: change the approach,
+  lower the target, or close it as it stands.
+
+Everything else still applies to long-horizon work exactly as written: review
+rounds and redesign, the follow-up ration and triage, and real spending limits
+set by the owner (API credits, paid data) which are never yours to exceed.
+Only the owner or `/factory-evaluate` sets `long_horizon`; never set it to
+`true` yourself to get past a cap.
 
 ## For each task
 
@@ -204,7 +240,7 @@ Stop at the task limit or when nothing is ready. Then:
    other (it touches only `<project folder>/REPORT.md`).
 4. Report, in this order:
    - what needs the owner: blocked tasks (with the question for each),
-     opportunities at a cap, opportunities waiting to be confirmed done, and
+     opportunities at a cap, long-horizon opportunities parked at a checkpoint, opportunities waiting to be confirmed done, and
      `draft` follow-ups waiting for triage;
    - tasks done (with pull request links) and opportunities closed;
    - review rounds per task, and any task that was redesigned;

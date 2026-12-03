@@ -21,7 +21,8 @@ compare them.
 1. Opportunities from `factory_opportunity_progress`, open ones in `rank` order
    then the rest by `seq`: status, tasks done / total, follow-up tasks, tasks
    worked against `max_tasks`, spend against `budget_usd`, and reviews failed /
-   run. Mark any that is at or over a cap, any that is `in_progress` with no
+   run. For a `long_horizon` opportunity show its last checkpoint's measures
+   instead of a cap warning. Mark any that is at or over a cap, any that is `in_progress` with no
    open tasks (ready to close), and any that is open without scores or
    `done_criteria`.
 2. Tasks that need the owner first: `blocked` (with `blocked_reason`), `draft`
