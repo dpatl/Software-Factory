@@ -22,6 +22,36 @@ later analysis are built on it, so tracing is part of the work, not an extra.
 - **Close the trace.** Update the root span last. Leave its `total_tokens` and
   `est_cost_usd` null so sums over `kind = 'stage'` are not double counted; put
   the totals in its `summary`.
+- **One invocation, one trace.** Every time a command is started or resumed
+  (a new session, a continued run, the owner saying "carry on") it opens a NEW
+  trace with its own root span. Never add spans to a trace whose root span is
+  already closed; put the earlier trace's id in the new root span's `metadata`
+  (`{"continues": "<trace id>"}`) instead.
+- **`model` is never null.** Every `kind = 'stage'` span records the model that
+  did the work: the subagent's model for a subagent span, your own model for a
+  check or merge you run yourself. If you do not know it, find out before you
+  insert the span; do not leave it for later.
+
+## Check the trace before you finish
+
+Before closing the root span, every command runs:
+
+```sql
+select run_id, stage, agent, gap from factory_trace_gaps where trace_id = '<trace id>';
+```
+
+It must return no rows. Fix what it returns:
+
+| `gap` | Meaning | Fix |
+|---|---|---|
+| `stale_started` | a span has been `started` for over an hour | close it as `failed` with the reason, unless the work is really still running |
+| `no_trace` | span without a `trace_id` | set it |
+| `no_root_span` | stage span whose trace has no `kind = 'command'` span | insert the root span |
+| `no_model` | stage span with no `model` | set the model that did the work |
+| `no_usage` | finished subagent span with no `total_tokens` and no note | record the reported usage, or set `metadata` to `{"usage": "not reported"}` |
+| `root_has_usage` | root span carries tokens or cost | set both to null; totals go in `summary` |
+
+`/factory-status` shows the same view for the whole project.
 
 `duration_seconds` is computed by the database from `started_at` and
 `finished_at`. Do not write it.

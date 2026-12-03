@@ -25,10 +25,24 @@ You are the orchestrator. Subagents cannot launch other subagents, so you launch
 each one, read its reply, and update Supabase yourself. Log every stage to
 `factory_runs` (started, then passed / failed / blocked with a short summary).
 
+## Settings and their defaults
+
+Read `<project folder>/config.json`. A project set up before these settings
+existed may not have them; use the default then.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `max_review_rounds` | 2 | `CHANGES` verdicts a task may get before it is redesigned instead of patched again |
+| `opportunity_caps.max_tasks` | 15 | tasks worked per opportunity, unless the opportunity row sets `max_tasks` |
+| `opportunity_caps.budget_usd` | 40 | hypothetical spend per opportunity, unless the row sets `budget_usd` |
+| `followups.max_per_task` | 3 | follow-up tasks one task may create |
+| `followups.auto_approve` | `defects` | which follow-ups skip the owner: `defects`, `none` or `all` |
+
 ## Pick the next task
 
 Claim the next task in ONE statement, so that two runs on the same project can
-never take the same task:
+never take the same task. A task is only ready while its opportunity is under
+both of its caps:
 
 ```sql
 update factory_tasks t
@@ -39,14 +53,27 @@ where t.id = (
     and not exists (
       select 1 from factory_task_deps d join factory_tasks p on p.id = d.depends_on_task_id
       where d.task_id = c.id and p.status <> 'done')
+    and exists (
+      select 1 from factory_opportunity_progress g
+      where g.opportunity_id = c.opportunity_id
+        and g.tasks_worked < coalesce(g.max_tasks, <opportunity_caps.max_tasks>)
+        and g.spent_usd < coalesce(g.budget_usd, <opportunity_caps.budget_usd>))
   order by c.priority, c.id
-  limit 1 for update skip locked)
+  limit 1 for update of c skip locked)
 returning t.id, t.title;
 ```
 
-If it returns no row, nothing is ready: report why (nothing approved, or
-everything is waiting on a blocked task) and stop. Never pick up a task that is
-already `in_progress`; another run owns it.
+If it returns no row, nothing is ready: report why (nothing approved,
+everything is waiting on a blocked task, or the remaining tasks belong to an
+opportunity that reached a cap) and stop. Never pick up a task that is already
+`in_progress`; another run owns it.
+
+**An opportunity at its cap is a question for the owner, not a failure.** Log a
+`warn` event, leave its tasks `approved`, and put it in the final report with
+tasks worked, spend, what its `done_criteria` still lack, and the choice: raise
+the cap, close it as it stands, or re-plan what is left. Never raise a cap
+yourself. A general "keep building without approvals" from the owner does not
+raise caps.
 
 ## For each task
 
@@ -54,16 +81,17 @@ already `in_progress`; another run owns it.
    `started_at` and `attempts`. Create branch `factory/task-<id>-<slug>` from the
    up-to-date default branch and store it in `branch`.
 2. **Tests** (`stage = 'test'`). Launch `test-writer`. Confirm it committed tests
-   that fail for the right reason.
+   that fail for the right reason, and that its reply covers real-data and
+   adversarial cases or says why the task has none.
 3. **Implement** (`stage = 'implement'`). Launch `implementer`. If it replies
-   `BLOCKED:`, go to "Blocked". If it says a test is wrong, send that back to
+   `BLOCKED:`, go to "Blocked". If it replies `REDESIGN:`, treat it as a
+   reviewer's `REDESIGN` (see "Review rounds"). If it says a test is wrong, send that back to
    `test-writer` once, then continue.
 4. **Checks** (`stage = 'checks'`). Run the lint, type-check and test commands
    from `<project folder>/config.json` yourself. Any failure goes back to `implementer`
    with the output.
 5. **Review** (`stage = 'review'`). Set `status = 'in_review'`. Launch a fresh
-   `reviewer`. On `CHANGES`, send the must-fix findings to `implementer`, re-run
-   checks, and review again with another fresh reviewer.
+   `reviewer` and handle its verdict as "Review rounds" below says.
 6. **UX** (`stage = 'ux'`). Only if the task changes something a user sees or
    `test-writer` listed manual checks: launch `ux-validator`. Handle `CHANGES` the
    same way as a review.
@@ -72,14 +100,83 @@ already `in_progress`; another run owns it.
    If `auto_merge` is `true`, merge it and delete the branch; if `false`, leave
    it open for the owner. Either way set `status = 'done'`,
    `finished_at = now()` once the pull request is open and every stage passed.
-8. **Feed the loops.**
-   - Each `[follow-up]` and implementer follow-up becomes a new task on the same
-     opportunity with `created_by = 'validator'`: `approved` if it is a defect in
-     work already approved, `draft` if it adds scope.
-   - Each `NEW_OPPORTUNITIES` item becomes a `factory_opportunities` row with
-     `source = 'factory'`, `status = 'proposed'`, on this project unless it
-     plainly belongs to another project in `factory/PROJECTS.md` terms.
-   - If every task of the opportunity is `done`, set the opportunity to `done`.
+8. **Feed the loops** as "Follow-ups" below says.
+
+## Review rounds
+
+The first review of a task is a full review. Count every `CHANGES` verdict the
+task has had (its failed `review` spans); that count is its review round.
+
+- **`PASS`.** Continue. `[nit]` findings go to `implementer` in one short pass
+  (wording, comments, documentation only); re-run checks and do NOT review
+  again.
+- **`CHANGES`, round below `max_review_rounds`.** Send the must-fix findings,
+  with their repro cases, to `implementer`. Re-run checks. Then launch a fresh
+  `reviewer` in **re-review mode**: give it the earlier must-fix findings and the
+  commit the last review saw. A re-review checks those findings and the fix diff
+  only; see `reviewer`.
+- **`CHANGES` at `max_review_rounds`, or `REDESIGN` at any round.** Stop
+  patching. The approach is not converging, and another patch is the most
+  expensive thing the factory can do. Redesign once:
+  1. Log a `warn` event with the round count and the findings so far.
+  2. Launch `task-planner` in redesign mode (`stage = 'plan'`, with the
+     `task_id`), giving it the task, every must-fix finding from every round and
+     the reviewer's `APPROACH` notes. It rewrites the task's `spec` and
+     `acceptance_criteria` around a different approach, or splits the task.
+  3. If the redesign needs an owner decision, go to "Blocked" with that question.
+     Otherwise make sure the first line of the task's `spec` now reads
+     `Redesigned after <n> review rounds: <one-line reason>`, keep the old
+     branch pushed under `factory/task-<id>-<slug>-v1`, recreate the task's
+     branch from the default branch, and start the task again from step 2.
+     Review rounds count afresh from the redesign.
+  4. A task is redesigned at most once; that first `spec` line is the marker.
+     If a redesigned task reaches `max_review_rounds` again, go to "Blocked":
+     ask the owner whether to accept the current behaviour, drop the task, or
+     give a direction.
+
+## Follow-ups
+
+Follow-ups are how the factory drifts from the roadmap, so they are rationed.
+
+- **From each task take at most `followups.max_per_task`.** Rank what the
+  reviewer, `ux-validator` and implementer raised by effect on a user of the
+  product, keep the top ones, and log the rest in one `info` event (titles
+  only) so nothing is silently lost. Before inserting, look at the opportunity's
+  existing tasks and skip anything already covered; add a note to that task
+  instead.
+- **Every follow-up is a new task** on the same opportunity with
+  `created_by = 'validator'`, `origin_task_id` = the task that raised it, and
+  `status = 'draft'`.
+- **Then apply `followups.auto_approve`:**
+  - `defects` (default): set to `approved` only a follow-up that is a defect in
+    merged work which breaks one of that work's acceptance criteria or a safety
+    rule, and tag it `type:fix`. Hardening, edge cases outside the criteria,
+    refactors, documentation and new scope stay `draft`.
+  - `none`: everything stays `draft`.
+  - `all`: everything is `approved` (the factory's old behaviour).
+  An owner instruction to keep building without approvals covers planned tasks.
+  It changes this setting only if the owner says so about follow-ups.
+- **Drafts wait for triage.** They are listed in the final report, grouped by
+  opportunity, for `/factory-approve`.
+- Each `NEW_OPPORTUNITIES` item becomes a `factory_opportunities` row with
+  `source = 'factory'`, `status = 'proposed'`, on this project unless it
+  plainly belongs to another project in `factory/PROJECTS.md` terms.
+
+## Closing opportunities
+
+After each merge, and once more before "Finish", look at every opportunity of
+this project that is `in_progress`:
+
+- If it has no task that is `approved`, `in_progress`, `in_review` or
+  `blocked`, check its `done_criteria` one by one against the product (a query,
+  a command, a file) and log the evidence in one event.
+  - All hold: set `status = 'done'`. Remaining `draft` follow-ups stay as a
+    backlog; they do not keep it open.
+  - Some do not hold: leave it `in_progress` and say in the final report which
+    criterion is unmet and whether a `draft` task covers it.
+- An opportunity with no `done_criteria` cannot be closed by you: if all its
+  tasks are `done`, ask the owner in the final report to confirm it is done or
+  to state what is missing.
 
 ## Attempt limit
 
@@ -94,10 +191,25 @@ lost. Move on to the next ready task that does not depend on this one.
 
 ## Finish
 
-Stop at the task limit or when nothing is ready. Then refresh the owner's report
-(`stage = 'report'`): launch `reporter` with this run's trace id, open a pull
-request from its branch and merge it like any other (it touches only
-`<project folder>/REPORT.md`). Finally report: tasks done (with pull request links),
-tasks blocked (with the question for each), new tasks and opportunities
-created, what `/factory-run` would pick up next, and the link to
-`<project folder>/REPORT.md`.
+Stop at the task limit or when nothing is ready. Then:
+
+1. Close opportunities as above.
+2. Check your own trace is complete:
+   `select run_id, stage, agent, gap from factory_trace_gaps where trace_id = '<trace id>'`
+   must return nothing except `stale_started` rows for work still running in
+   another run. Fix each row it returns (see `factory/TRACING.md`) before going
+   on.
+3. Refresh the owner's report (`stage = 'report'`): launch `reporter` with this
+   run's trace id, open a pull request from its branch and merge it like any
+   other (it touches only `<project folder>/REPORT.md`).
+4. Report, in this order:
+   - what needs the owner: blocked tasks (with the question for each),
+     opportunities at a cap, opportunities waiting to be confirmed done, and
+     `draft` follow-ups waiting for triage;
+   - tasks done (with pull request links) and opportunities closed;
+   - review rounds per task, and any task that was redesigned;
+   - new tasks and opportunities created, and follow-ups dropped by the ration;
+   - what comes next: the next ready task, or, if the queue is empty, the
+     lowest-`rank` `accepted` opportunity for `/factory-plan`, and
+     `/factory-evaluate` if any opportunity is still `proposed`;
+   - the link to `<project folder>/REPORT.md`.

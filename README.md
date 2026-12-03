@@ -16,7 +16,7 @@ opportunities ──► evaluate ──► plan ──► [you approve] ──�
 
 | Step | Command | Agent | What happens |
 |---|---|---|---|
-| Evaluate | `/factory-evaluate` | `opportunity-evaluator` | Scores each `proposed` opportunity 1-5 on return, cost and risk; marks it `accepted` or `rejected` with notes. |
+| Evaluate | `/factory-evaluate` | `opportunity-evaluator` | Scores each `proposed` opportunity 1-5 on return, cost and risk; marks it `accepted` or `rejected` with notes; writes its finish line and caps; ranks the open ones. |
 | Plan | `/factory-plan` | `codebase-mapper`, `task-planner` | Refreshes the project's `CODEBASE.md`, then breaks accepted opportunities into `draft` tasks with dependencies and acceptance criteria. Stops for your approval. |
 | Approve | `/factory-approve` | none | You approve the plan. `draft` tasks become `approved`. |
 | Run | `/factory-run` | `test-writer`, `implementer`, `reviewer`, `ux-validator`, `reporter` | Works through approved tasks whose dependencies are done, then refreshes the project's `REPORT.md`. |
@@ -28,7 +28,8 @@ opportunities ──► evaluate ──► plan ──► [you approve] ──�
 Opportunity: `proposed` → `accepted` | `rejected` → `planned` → `in_progress` → `done`
 
 Task: `draft` → `approved` → `in_progress` → `in_review` → `done`, or `blocked`
-(needs you; see `blocked_reason`) or `failed` (gave up after the attempt limit).
+(needs you; see `blocked_reason`) or `failed` (gave up after the attempt limit,
+or a follow-up dropped at triage).
 
 ## Where you come in
 
@@ -36,8 +37,40 @@ Task: `draft` → `approved` → `in_progress` → `in_review` → `done`, or `b
    Claude "add an opportunity: ...").
 2. Approve the task plan after `/factory-plan`.
 3. Answer when a task is `blocked`. Then set it back to `approved`.
-4. Nothing else by default: `auto_merge` is `true`, so passing work merges on its
+4. Triage follow-ups with `/factory-approve`, and decide when an opportunity
+   reaches a cap: raise it, close it, or re-plan.
+5. Nothing else by default: `auto_merge` is `true`, so passing work merges on its
    own. Set it to `false` in the project's `config.json` to review pull requests yourself.
+
+## How the factory knows when to stop
+
+Left alone, review keeps finding things and the factory keeps polishing one
+feature. Four rules keep it on the roadmap:
+
+- **Every opportunity has a finish line and caps.** `/factory-evaluate` writes
+  `done_criteria` (observable checks), `max_tasks` and `budget_usd` on the
+  opportunity and ranks the open ones. `/factory-run` closes an opportunity
+  when its criteria hold, and stops taking its tasks when it reaches a cap; it
+  then asks you whether to raise the cap, close it or re-plan. You own the
+  finish line and the caps: edit the row to change them.
+- **Follow-ups are rationed and triaged.** A task raises at most
+  `followups.max_per_task` follow-ups. They are created as `draft` with
+  `origin_task_id` set; only a defect that breaks an acceptance criterion of
+  merged work is approved automatically. The rest wait for you in
+  `/factory-approve`.
+- **Review has a bar.** A review fails only for an unmet acceptance criterion,
+  a regression against the default branch, or a safety problem the change
+  introduces. Problems already on the default branch are follow-ups; wording
+  and documentation are nits fixed without another review. A re-review checks
+  the earlier findings and the fix, not the whole change again.
+- **Two failed reviews mean redesign, not a third patch.** After
+  `max_review_rounds`, or when a reviewer or implementer says `REDESIGN`, the
+  planner rewrites the task around a different approach, once. If that fails
+  too, the task is `blocked` for you.
+
+The view `factory_opportunity_progress` shows tasks, follow-ups, spend and
+review failures per opportunity against its caps. `factory_trace_gaps` lists
+spans that break the tracing rules; every command checks it before finishing.
 
 ## New project vs existing project
 
@@ -116,6 +149,13 @@ directly in `factory/`; that still works.
   you; `true` means it merges once every check passes.
 - `max_attempts_per_task`: implementation attempts before a task is `blocked`.
 - `max_tasks_per_run`: how many tasks one `/factory-run` works through.
+- `max_review_rounds`: failed reviews a task may have before it is redesigned
+  instead of patched again.
+- `opportunity_caps`: default `max_tasks` and `budget_usd` (hypothetical) per
+  opportunity, used when the opportunity row does not set its own.
+- `followups`: `max_per_task` follow-ups one task may raise, and
+  `auto_approve`: `defects` (only defects in merged work skip triage), `none`
+  or `all`.
 - `checks`: the lint, type-check and test commands. Filled in by the first
   task that sets up the project.
 - `cost`: price per million tokens by model, used for the hypothetical cost.

@@ -133,3 +133,78 @@ group by f.project, tag;
 alter table public.factory_runs drop constraint if exists factory_runs_stage_check;
 alter table public.factory_runs add constraint factory_runs_stage_check
   check (stage in ('map','evaluate','plan','test','implement','checks','review','ux','merge','run','report'));
+
+-- Upgrade: steering and stopping rules. A finish line, a rank and caps per
+-- opportunity, the origin of every follow-up task, and the views the commands read.
+alter table public.factory_opportunities
+  add column if not exists rank integer,
+  add column if not exists done_criteria text,
+  add column if not exists max_tasks integer check (max_tasks > 0),
+  add column if not exists budget_usd numeric(12,2) check (budget_usd > 0);
+comment on column public.factory_opportunities.rank is
+  'Build order among open opportunities, 1 = next. Set by /factory-evaluate; /factory-plan takes the lowest.';
+comment on column public.factory_opportunities.done_criteria is
+  'The finish line: a short numbered list of observable checks. When all hold, the opportunity is done.';
+comment on column public.factory_opportunities.max_tasks is
+  'Cap on tasks worked for this opportunity. Null = opportunity_caps.max_tasks in config.json.';
+comment on column public.factory_opportunities.budget_usd is
+  'Cap on hypothetical spend for this opportunity. Null = opportunity_caps.budget_usd in config.json.';
+
+alter table public.factory_tasks
+  add column if not exists origin_task_id bigint references public.factory_tasks(id) on delete set null;
+comment on column public.factory_tasks.origin_task_id is
+  'For a follow-up: the task whose review, UX check or implementation raised it.';
+create index if not exists factory_tasks_origin_task_id_idx on public.factory_tasks(origin_task_id);
+
+-- One row per opportunity: how much work and spend it has taken, against its caps.
+create or replace view public.factory_opportunity_progress with (security_invoker = true) as
+select o.id as opportunity_id, o.project, o.seq, o.rank, o.title, o.status,
+       o.done_criteria, o.max_tasks, o.budget_usd,
+       coalesce(t.tasks, 0) as tasks,
+       coalesce(t.tasks_done, 0) as tasks_done,
+       coalesce(t.tasks_open, 0) as tasks_open,
+       coalesce(t.tasks_draft, 0) as tasks_draft,
+       coalesce(t.tasks_worked, 0) as tasks_worked,
+       coalesce(t.followup_tasks, 0) as followup_tasks,
+       coalesce(r.spent_usd, 0) as spent_usd,
+       coalesce(r.total_tokens, 0) as total_tokens,
+       coalesce(r.total_seconds, 0) as total_seconds,
+       coalesce(r.review_runs, 0) as review_runs,
+       coalesce(r.review_failed, 0) as review_failed
+from public.factory_opportunities o
+left join (
+  select opportunity_id,
+         count(*) as tasks,
+         count(*) filter (where status = 'done') as tasks_done,
+         count(*) filter (where status in ('approved','in_progress','in_review','blocked')) as tasks_open,
+         count(*) filter (where status = 'draft') as tasks_draft,
+         count(*) filter (where status in ('in_progress','in_review','blocked','done','failed')) as tasks_worked,
+         count(*) filter (where created_by = 'validator') as followup_tasks
+  from public.factory_tasks group by opportunity_id
+) t on t.opportunity_id = o.id
+left join (
+  select opportunity_id,
+         sum(est_cost_usd) as spent_usd,
+         sum(total_tokens) as total_tokens,
+         sum(duration_seconds) as total_seconds,
+         count(*) filter (where stage = 'review' and status in ('passed','failed')) as review_runs,
+         count(*) filter (where stage = 'review' and status = 'failed') as review_failed
+  from public.factory_run_facts where kind = 'stage' group by opportunity_id
+) r on r.opportunity_id = o.id;
+
+-- Spans that break the tracing rules. Every command checks this is empty for its
+-- own trace before it finishes.
+create or replace view public.factory_trace_gaps with (security_invoker = true) as
+select r.id as run_id, r.project, r.trace_id, r.kind, r.stage, r.agent, r.started_at, g.gap
+from public.factory_runs r
+cross join lateral (values
+  ('stale_started', r.status = 'started' and r.started_at < now() - interval '1 hour'),
+  ('no_trace', r.trace_id is null),
+  ('no_root_span', r.kind = 'stage' and not exists (
+      select 1 from public.factory_runs c where c.trace_id = r.trace_id and c.kind = 'command')),
+  ('no_model', r.kind = 'stage' and r.model is null),
+  ('no_usage', r.kind = 'stage' and r.agent is distinct from 'orchestrator' and r.status <> 'started'
+      and r.total_tokens is null and not (r.metadata ? 'usage')),
+  ('root_has_usage', r.kind = 'command' and (r.total_tokens is not null or r.est_cost_usd is not null))
+) as g(gap, hit)
+where g.hit;
