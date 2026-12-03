@@ -45,7 +45,7 @@ or a follow-up dropped at triage).
 ## How the factory knows when to stop
 
 Left alone, review keeps finding things and the factory keeps polishing one
-feature. Four rules keep it on the roadmap:
+feature. Five rules keep it on the roadmap:
 
 - **Every opportunity has a finish line and caps.** `/factory-evaluate` writes
   `done_criteria` (observable checks), `max_tasks` and `budget_usd` on the
@@ -53,6 +53,13 @@ feature. Four rules keep it on the roadmap:
   when its criteria hold, and stops taking its tasks when it reaches a cap; it
   then asks you whether to raise the cap, close it or re-plan. You own the
   finish line and the caps: edit the row to change them.
+- **Long-horizon work is checked, not capped.** An opportunity with
+  `long_horizon = true` (gathering data, clearing a backlog: anything measured
+  in quantities) keeps running past its caps. Each time it passes another
+  multiple of a cap the run measures its `done_criteria` and logs a checkpoint;
+  it is parked only when a checkpoint shows the numbers have stopped moving.
+  The evaluator proposes the flag; set it yourself with
+  `update factory_opportunities set long_horizon = true where id = ...`.
 - **Follow-ups are rationed and triaged.** A task raises at most
   `followups.max_per_task` follow-ups. They are created as `draft` with
   `origin_task_id` set; only a defect that breaks an acceptance criterion of

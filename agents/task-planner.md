@@ -46,6 +46,16 @@ The opportunity's `done_criteria` are what the plan has to reach, and its
   bigger one: stop and say so, with the smallest scope that fits and what would
   be left out.
 - If `done_criteria` is empty, stop and say `/factory-evaluate` must run first.
+- **Long-horizon opportunities** (`long_horizon = true`) are planned in
+  batches, not all at once, and the two-thirds rule does not apply. Plan the
+  next batch only: up to `max_tasks` tasks, each stating how many units it is
+  expected to add to which `done_criteria` quantity. Order them by expected
+  yield per unit of cost, using the yields in `eval_notes` and in earlier
+  checkpoint events (`factory_events` with `data->>'checkpoint'`): put the
+  sources and methods that have produced the most first, and drop or shrink
+  the ones that have produced little. Keep building and gathering apart: a
+  task either changes code or runs it at volume, not both. Leave the
+  opportunity `in_progress` when you plan a later batch.
 
 ## Redesign mode
 
