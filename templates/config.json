@@ -5,6 +5,15 @@
   "auto_merge": true,
   "max_attempts_per_task": 2,
   "max_tasks_per_run": 3,
+  "max_review_rounds": 2,
+  "opportunity_caps": {
+    "max_tasks": 15,
+    "budget_usd": 40
+  },
+  "followups": {
+    "max_per_task": 3,
+    "auto_approve": "defects"
+  },
   "checks": {
     "lint": null,
     "typecheck": null,

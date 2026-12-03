@@ -30,6 +30,49 @@ Input: the project name and an opportunity id.
    indirectly, and order by that count descending.
 6. Set the opportunity `status = 'planned'`.
 
+## Plan to the finish line
+
+The opportunity's `done_criteria` are what the plan has to reach, and its
+`max_tasks` and `budget_usd` are what it may spend (when null, the defaults in
+`opportunity_caps` in `<project folder>/config.json`, else 15 tasks and $40).
+
+- Every task must move at least one of the `done_criteria`; say which in its
+  `spec`. Work that moves none of them is not part of this opportunity: leave
+  it out, or return it as a suggested new opportunity.
+- Together the tasks must be enough to meet every criterion. Say in your reply
+  which task meets which.
+- Plan at most two thirds of `max_tasks`, so fixes found in review fit under
+  the cap. If the opportunity cannot be done within its caps, do not plan a
+  bigger one: stop and say so, with the smallest scope that fits and what would
+  be left out.
+- If `done_criteria` is empty, stop and say `/factory-evaluate` must run first.
+
+## Redesign mode
+
+The orchestrator may give you ONE task that failed review repeatedly, with
+every must-fix finding from every round and the reviewers' `APPROACH` notes.
+The approach did not converge; do not plan another patch.
+
+1. Read the findings as a set and name the cause they share (for example: a
+   heuristic that guesses, a rule list that grows a case per review, acceptance
+   criteria that contradict an earlier task's tests).
+2. Choose a different approach that removes the cause rather than handling the
+   cases one by one: a simpler rule with a stated, accepted error rate; an
+   explicit list or lookup in place of a guess; a narrower scope that drops the
+   hard part; sending the uncertain cases to a person instead of deciding them.
+3. Rewrite the task's `spec` and `acceptance_criteria` for that approach. Put
+   `Redesigned after <n> review rounds: <one-line reason>` as the first line of
+   `spec`. State what the new approach deliberately does not handle, so a
+   reviewer does not raise it as a must-fix. If the task is really two tasks,
+   split it: keep this row for the first and insert the second as `draft`
+   with `origin_task_id` set to this task.
+4. If the right approach depends on a trade-off only the owner can make (what
+   error rate is acceptable, whether to drop a requirement), do not choose:
+   reply `BLOCKED: <the question, with your recommendation>`.
+
+Return the new spec's first line, what changed in the approach, and what is now
+out of scope.
+
 If the opportunity needs a decision only the owner can make (a stack choice, a
 trade-off with real cost), put the question at the top of the first task's `spec`
 under "Decision needed" with your recommendation, rather than deciding silently.

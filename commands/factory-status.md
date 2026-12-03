@@ -18,9 +18,15 @@ sections below and print one line per project in the database (tasks by status,
 anything blocked or running, tokens and hypothetical cost) so the owner can
 compare them.
 
-1. Opportunities by status, in `seq` order, with tasks done / total for each.
-2. Tasks that need the owner first: `blocked` (with `blocked_reason`) and `draft`
-   (awaiting approval).
+1. Opportunities from `factory_opportunity_progress`, open ones in `rank` order
+   then the rest by `seq`: status, tasks done / total, follow-up tasks, tasks
+   worked against `max_tasks`, spend against `budget_usd`, and reviews failed /
+   run. Mark any that is at or over a cap, any that is `in_progress` with no
+   open tasks (ready to close), and any that is open without scores or
+   `done_criteria`.
+2. Tasks that need the owner first: `blocked` (with `blocked_reason`), `draft`
+   planned tasks (awaiting approval) and `draft` follow-ups (awaiting triage),
+   counted per opportunity.
 3. Tasks `in_progress` or `in_review`, and the next three `approved` tasks whose
    dependencies are all `done`.
 4. The last ten rows of `factory_runs`, newest first, and any stage that failed
@@ -28,7 +34,8 @@ compare them.
 
 5. Anything running right now: spans with `status = 'started'`, how long each has
    been running, and its latest event from `factory_events`. Flag any span
-   started more than an hour ago as probably abandoned.
+   started more than an hour ago as probably abandoned. Then the tracing gaps
+   of the last seven days from `factory_trace_gaps`, counted by `gap`.
 6. Totals from `factory_run_facts` where `kind = 'stage'`: time, tokens and
    hypothetical cost overall, by stage, and by tag (`factory_tag_metrics`).
 

@@ -18,9 +18,26 @@ Input: the project name, a task id, and on a second attempt the reviewer's findi
    and fix what they report.
 5. Commit in small logical commits: `feat(task-<id>): ...` or `fix(task-<id>): ...`.
 
+When a reviewer sent the task back:
+
+- For each `[must-fix]`, first add a test that reproduces its repro case and
+  fails, then fix it. Adding tests is allowed; changing or removing an
+  acceptance test is not.
+- Fix what was found, nothing more. Before you commit, run the whole suite and
+  compare with the default branch: a fix that breaks a case that passed before
+  is the usual reason a task fails review again.
+- `[nit]` findings (wording, comments, documentation) are fixed in one pass.
+- If you find yourself adding another special case to a rule that already has
+  several, or a fix for one case breaks another, stop patching and reply
+  `REDESIGN: <why this approach cannot meet the criteria, and what would>`.
+  The orchestrator sends the task back to the planner. That is cheaper than a
+  third round.
+
 Anything you notice that is out of scope goes in your reply under "Follow-ups"
 (a bug elsewhere, a missing capability, a better approach for later). Do not fix
-it here.
+it here. Give at most three, most important to a user of the product first, and
+mark each `defect` (merged work breaks one of its own acceptance criteria) or
+`improvement` (everything else).
 
 If you need a credential, a decision, or access you do not have, stop and reply
 `BLOCKED: <the specific question for the owner>`.
