@@ -21,6 +21,7 @@ opportunities ──► evaluate ──► plan ──► [you approve] ──�
 | Approve | `/factory-approve` | none | You approve the plan. `draft` tasks become `approved`. |
 | Run | `/factory-run` | `test-writer`, `implementer`, `reviewer`, `ux-validator`, `reporter` | Works through approved tasks whose dependencies are done, then refreshes the project's `REPORT.md`. |
 | Report | `/factory-report` | `reporter` | Rewrites the project's `REPORT.md`: where the product stands, what needs you, each recent change with why it was made and how it was tested, and what is next. |
+| Loop | `/factory-loop` | all of the above | One unattended pass: evaluate, plan, approve what `autopilot.approve` allows, run, then list what is waiting on you. Made for a schedule. |
 | Status | `/factory-status` | none | Prints where everything stands. |
 
 ## States
@@ -41,6 +42,26 @@ or a follow-up dropped at triage).
    reaches a cap: raise it, close it, or re-plan.
 5. Nothing else by default: `auto_merge` is `true`, so passing work merges on its
    own. Set it to `false` in the project's `config.json` to review pull requests yourself.
+
+## Running unattended
+
+`/factory-loop <project>` does one full pass with nobody watching, so a
+schedule can run the factory for you (for example a scheduled Claude Code
+session every few hours, one per project). It never stops to ask; whatever
+needs you is left waiting and listed at the end under `NEEDS OWNER`.
+
+`autopilot.approve` in the project's `config.json` says how much of the plan
+gate you hand over:
+
+- `none` (default): plans still wait for `/factory-approve`.
+- `clear`: planned tasks approve themselves unless they have an open "Decision
+  needed" item, would delete or overwrite data, spend beyond a set budget, need
+  a new credential, or reach outside the project's `paths`. Those wait for you.
+- `all`: every planned task is approved and open decisions take the planner's
+  recommendation. The data, money, credential and paths exclusions still hold.
+
+A pass that finds another pass still running skips itself, and one that finds
+an abandoned run closes it and returns its task to the queue.
 
 ## How the factory knows when to stop
 
@@ -105,7 +126,7 @@ orchestrator's own tokens.
 ## Layout of this repo
 
 - `agents/` - the eight subagents.
-- `commands/` - the six slash commands.
+- `commands/` - the seven slash commands.
 - `templates/config.json` - starting settings for a project.
 - `templates/TRACING.md` - the tracing, cost and tagging rules every agent follows.
 - `templates/PROJECTS.md` - the rules that keep projects apart.
@@ -155,6 +176,8 @@ directly in `factory/`; that still works.
 - `auto_merge`: `false` means the factory opens a pull request and leaves it for
   you; `true` means it merges once every check passes.
 - `max_attempts_per_task`: implementation attempts before a task is `blocked`.
+- `autopilot`: what `/factory-loop` may approve on its own (`approve`: `none`,
+  `clear` or `all`) and when a run counts as abandoned (`stale_run_hours`).
 - `max_tasks_per_run`: how many tasks one `/factory-run` works through.
 - `max_review_rounds`: failed reviews a task may have before it is redesigned
   instead of patched again.

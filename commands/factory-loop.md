@@ -1,0 +1,110 @@
+---
+description: One unattended pass for one project - evaluate, plan, approve what is clear, build, and say what needs the owner
+argument-hint: "[project] [max number of tasks; default from the project's config.json]"
+---
+
+## Project
+
+Before anything else, read `factory/PROJECTS.md` and settle which ONE project
+this command is for. Everything below is scoped to that project: its rows
+(`project = '<project>'`), its `<project folder>` and its checks. Name the
+project in every subagent prompt.
+
+Arguments: $ARGUMENTS (an optional project name, then an optional task limit)
+
+This command is how the factory runs with nobody watching, usually from a
+schedule. It does one pass and ends. It adds no rules of its own to the other
+commands: each step below IS that command, so read its file in
+`.claude/commands/` and follow it in full, tracing included (each step opens
+its own trace). Nobody is there to answer, so never stop to ask a question:
+where another command says "ask the owner", leave the item waiting and list it
+in the final report instead.
+
+## Settings
+
+Read `<project folder>/config.json`.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `autopilot.approve` | `none` | Which planned tasks this command may approve without the owner: `none` (plans wait for `/factory-approve`), `clear` (see "Approve") or `all` |
+| `autopilot.stale_run_hours` | 3 | A command still `started` after this long is treated as abandoned |
+
+These settings are the owner's standing instruction. Never change them, and
+never act as if `autopilot.approve` were wider than it is.
+
+## 0. Is another pass running
+
+Select this project's root spans (`kind = 'command'`, `status = 'started'`).
+
+- One started less than `stale_run_hours` ago: another pass is working. Reply
+  `NEEDS OWNER: no` and "skipped, another run is in progress", and end. Write
+  nothing.
+- Older ones: close them and their open child spans as `failed` with summary
+  "abandoned, closed by /factory-loop", set any task they left `in_progress`
+  back to `approved`, then carry on.
+
+## 1. Evaluate
+
+If any opportunity is `proposed`, or is open without scores or `done_criteria`,
+do `/factory-evaluate`. Otherwise skip it.
+
+## 2. Plan
+
+Plan only when the project has nothing to build: no task is `approved` and
+ready, and no planned task is waiting as `draft`. Then do `/factory-plan` for
+the next opportunity (its own rule picks which). If there is nothing accepted
+to plan, skip it.
+
+## 3. Approve
+
+Act only as far as `autopilot.approve` allows. With `none`, skip this step.
+
+With `clear`, approve each `draft` task that the planner created
+(`created_by = 'planner'`) unless one of these holds, in which case leave it
+`draft`:
+
+- its spec has a "Decision needed" item with no answer written in;
+- it would delete or overwrite data, drop or rename a table or column, or
+  remove files that are not build output;
+- it would spend money or paid credits beyond a budget already in the config,
+  or needs a credential, account or secret that does not exist yet;
+- it changes files outside the project's `paths`, or changes the factory's own
+  settings, commands or agents;
+- it depends on a task that is being left `draft`.
+
+With `all`, approve every planner task; for a "Decision needed" item choose the
+option the planner recommended and write "Decided by autopilot: <choice>" into
+the spec. The data, money, credential and out-of-paths exclusions above still
+apply.
+
+Follow-up tasks (`created_by = 'validator'`) are never approved here; the
+`followups.auto_approve` rule in `/factory-run` already decides those.
+
+For what you approve, do steps 3 and 4 of `/factory-approve`, and log one event
+per task: "Approved by autopilot (`autopilot.approve` = <value>)". This setting
+is the owner's say-so that `/factory-approve` requires.
+
+## 4. Build
+
+Do `/factory-run` with the task limit. Where it would ask the owner (an
+opportunity at its cap, a blocked task), leave the row in the waiting state it
+describes and move on to the next ready task.
+
+## 5. Report
+
+Reply in exactly this shape, and nothing after it:
+
+```
+NEEDS OWNER: yes | no
+PROJECT: <project>
+DID: <one line: evaluated N, planned N tasks, approved N, built N, merged PR links>
+WAITING ON OWNER:
+- <task or opportunity id and title> -> <the one question or decision, answerable in a sentence>
+NEXT: <what the next pass will pick up, or "nothing to do">
+```
+
+`NEEDS OWNER` is `yes` when anything is listed under `WAITING ON OWNER`: a
+blocked task, a draft task left unapproved in step 3, an opportunity at its
+cap, or a parked long-horizon opportunity. List only what is new or still
+unanswered; do not pad it. If the pass found nothing to do at all, say so in
+`DID` and skip the report refresh in `/factory-run`.
