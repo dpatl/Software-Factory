@@ -161,8 +161,10 @@ never writes another project's rows.
   `/factory-run web-app`. With more than one project in a repo, a command with
   no project named stops and asks.
 - **Two runs at once** are safe: `/factory-run` claims each task in a single
-  statement, so two runs never take the same task. Each run needs its own
-  checkout.
+  statement and records the claiming run in `claimed_by_run_id`, so two runs
+  never take the same task. Before every agent launch and every write a run
+  checks it still owns the task, and a resumed session re-reads each task
+  instead of trusting what it remembers. Each run needs its own checkout.
 - **Across projects:** `/factory-status all`, or query the tables and the views
   `factory_run_facts` and `factory_tag_metrics` grouped by `project`.
 
@@ -188,5 +190,8 @@ directly in `factory/`; that still works.
   or `all`.
 - `checks`: the lint, type-check and test commands. Filled in by the first
   task that sets up the project.
+- `models`: which model each agent runs on (`agents`), the fallback
+  (`default`) and the model for rework after a failed review (`escalate`).
+  Every id must appear in `cost`. See "Models" in `templates/TRACING.md`.
 - `cost`: price per million tokens by model, used for the hypothetical cost.
 - `tags`: the allowed tag values.

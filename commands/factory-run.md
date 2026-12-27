@@ -46,7 +46,8 @@ both of its caps, or is marked `long_horizon`:
 
 ```sql
 update factory_tasks t
-set status = 'in_progress', started_at = now(), attempts = attempts + 1, updated_at = now()
+set status = 'in_progress', started_at = now(), attempts = attempts + 1, updated_at = now(),
+    claimed_by_run_id = <your root span id>, claimed_at = now()
 where t.id = (
   select c.id from factory_tasks c
   where c.project = '<project>' and c.status = 'approved'
@@ -68,6 +69,69 @@ If it returns no row, nothing is ready: report why (nothing approved,
 everything is waiting on a blocked task, or the remaining tasks belong to an
 opportunity that reached a cap) and stop. Never pick up a task that is already
 `in_progress`; another run owns it.
+
+## Own the task while you work on it
+
+The claim makes this run the owner of the task: `claimed_by_run_id` is your
+root span. Ownership can change while you work. Another session may take over a
+run it thinks is dead, `/factory-loop` may release it, or the owner may block
+or finish the task by hand. So check before you act, every time:
+
+```sql
+select status, claimed_by_run_id, blocked_reason from factory_tasks where id = <task id>;
+```
+
+Run it **before each subagent launch** for the task and **before each write** to
+its row, branch or pull request (status changes, push, merge). Go on only if
+`status` is `in_progress` or `in_review` and `claimed_by_run_id` is your root
+span. Otherwise the task is no longer yours:
+
+- launch nothing more for it, and push or merge nothing more for it;
+- close your open span for it as `failed` with the summary
+  `Task no longer owned: status <status>, claimed by run <id>`;
+- log a `warn` event, never undo the other run's or the owner's change, and
+  move on to the next ready task.
+
+A subagent that is already running when you find this out gets one message
+telling it to stop at the next safe point and report what it wrote; record
+that report in the span.
+
+## Resuming
+
+A new invocation never inherits claims, not even its own. When the owner says
+"carry on", or a session restarts after a usage limit, a crash or a context
+reset, **re-read each task's row before doing anything for it.** What you
+remember about a task is stale: while you were stopped another run may have
+finished it, blocked it with a question, or claimed it again.
+
+- `done`, `failed` or `blocked`: leave it. A `blocked` task is only picked up
+  again after the owner answers its `blocked_reason`, by `/factory-approve` or
+  by the owner in so many words.
+- `approved`: it was released (for example by `/factory-loop`). Claim it with
+  the statement above like any other task.
+- `in_progress` or `in_review` and claimed by an earlier run of yours: take it
+  over in ONE statement that only succeeds while that run is closed or silent:
+
+  ```sql
+  update factory_tasks t
+  set claimed_by_run_id = <your root span id>, claimed_at = now(), updated_at = now()
+  where t.id = <task id> and t.status in ('in_progress','in_review')
+    and t.claimed_by_run_id = <old root span id>
+    and exists (
+      select 1 from factory_trace_activity a
+      where a.root_run_id = <old root span id>
+        and (a.root_status <> 'started'
+             or a.last_activity_at < now() - make_interval(hours => <autopilot.stale_run_hours>)))
+  returning t.id;
+  ```
+
+  If the old root span is your own earlier trace and you know it is dead,
+  close it first (`failed`, summary `superseded by trace <new trace id>`), so
+  the statement can succeed. No row returned: someone else owns it; leave it.
+- In every case where you go on, give the subagents the earlier attempt's span
+  ids and tell them to read its events and reuse its partial work (branch,
+  saved files, rows already loaded) instead of redoing it, and to spend only
+  what is left of the task's budget.
 
 **An opportunity at its cap is a question for the owner, not a failure.** Log a
 `warn` event, leave its tasks `approved`, and put it in the final report with
@@ -114,7 +178,8 @@ Only the owner or `/factory-evaluate` sets `long_horizon`; never set it to
 ## For each task
 
 1. **Start.** The claim above already set `status = 'in_progress'`,
-   `started_at` and `attempts`. Create branch `factory/task-<id>-<slug>` from the
+   `started_at`, `attempts` and `claimed_by_run_id`. If `attempts` is above 1,
+   find the earlier attempt's spans and pass them on as "Resuming" says. Create branch `factory/task-<id>-<slug>` from the
    up-to-date default branch and store it in `branch`.
 2. **Tests** (`stage = 'test'`). Launch `test-writer`. Confirm it committed tests
    that fail for the right reason, and that its reply covers real-data and
@@ -147,7 +212,9 @@ task has had (its failed `review` spans); that count is its review round.
   (wording, comments, documentation only); re-run checks and do NOT review
   again.
 - **`CHANGES`, round below `max_review_rounds`.** Send the must-fix findings,
-  with their repro cases, to `implementer`. Re-run checks. Then launch a fresh
+  with their repro cases, to `implementer`, launched on `models.escalate` when
+  that is set (see "Models" in `factory/TRACING.md`): a cheaper model gets the
+  first try, a stronger one the fix. Re-run checks. Then launch a fresh
   `reviewer` in **re-review mode**: give it the earlier must-fix findings and the
   commit the last review saw. A re-review checks those findings and the fix diff
   only; see `reviewer`.

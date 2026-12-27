@@ -32,6 +32,41 @@ later analysis are built on it, so tracing is part of the work, not an extra.
   check or merge you run yourself. If you do not know it, find out before you
   insert the span; do not leave it for later.
 
+## Models: which model runs each agent
+
+The project's `config.json` says which model each agent runs on, in `models`:
+
+```json
+"models": {
+  "default": "claude-opus-5-5",
+  "agents": { "implementer": "claude-sonnet-5-5", "reviewer": "claude-opus-5-5" },
+  "escalate": "claude-opus-5-5"
+}
+```
+
+- **Every subagent launch names its model.** Take `models.agents.<agent>`, or
+  `models.default` when the agent is not listed, and pass its family name
+  (`haiku`, `sonnet`, `opus`, `fable`) as the Agent tool's `model`. Record the
+  full id from the config in the span's `model`. Never leave the choice to
+  whatever the session happens to run on.
+- **Only known models.** A model in `models` must be a key of
+  `cost.usd_per_million_tokens`. If one is not, stop before launching anything
+  and report the config error. Never write a model id into a span that is not
+  in that table.
+- **The reviewer is never weaker than the author.** Order the families
+  haiku < sonnet < opus < fable. If the configured `reviewer` (or
+  `ux-validator`) is below the model that wrote the code it checks, launch it
+  on the author's model instead and log a `warn` event.
+- **Escalate on rework.** When `/factory-run` sends a task back after a
+  `CHANGES` verdict, or a test back to `test-writer`, that launch uses
+  `models.escalate` if it is set. A redesign does too.
+- **The owner decides.** An owner instruction about models in the conversation
+  ("use Fable for this task") wins for that run; note it in the root span's
+  `metadata` (`{"model_override": "..."}`). Never change `models` in the
+  config yourself.
+- **No `models` in the config** (a project set up before this setting): every
+  agent runs on your own model, as before, and the span records it.
+
 ## Check the trace before you finish
 
 Before closing the root span, every command runs:
