@@ -92,7 +92,7 @@ It must return no rows. Fix what it returns:
 | `no_trace` | span without a `trace_id` | set it |
 | `no_root_span` | stage span whose trace has no `kind = 'command'` span | insert the root span |
 | `no_model` | stage span with no `model` | set the model that did the work |
-| `no_usage` | finished subagent span with no `total_tokens` and no note | record the reported usage, or set `metadata` to `{"usage": "not reported"}` |
+| `no_usage` | finished subagent span with no `total_tokens` and no note | record the reported usage, or merge `{"usage": "not reported"}` into `metadata` (`metadata || ...`, never overwrite it) |
 | `root_has_usage` | root span carries tokens or cost | set both to null; totals go in `summary` |
 | `bad_spend` | `metadata.spend` is not an object of non-negative numbers | rewrite it as this span's own spend, per resource |
 | `left_claims` | a closed run still holds `in_progress` or `in_review` tasks | finish, block or release each (guarded update, `claimed_by_run_id = null`), with an event saying where the partial work is |
@@ -130,13 +130,19 @@ calls. Each span records only what that span itself spent, in
   total into a span, and never copy an earlier attempt's spend into a new one.
   A span that spent nothing on a resource leaves the key out.
 - **Totals come from the view.** `factory_external_spend` sums `spend` per
-  task (`level = 'task'`) and per opportunity (`level = 'opportunity'`), by
-  resource. Spans from before this rule that
+  task (`level = 'task'`), per opportunity (`level = 'opportunity'`) and for
+  spans with no task (`level = 'no_task'`), by resource. Spans from before this rule that
   have a top-level `firecrawl_credits` are counted too, unless they also have
   `spend`. Query the view whenever you report "spent so far" or check a cap.
 - **Caps on outside spend** are set by the task's spec or the owner, never by
   you. Before each spending step, read the view and stop at the cap. A resumed
-  attempt may spend only what the view says is left.
+  attempt may spend only the cap minus what the view shows as spent.
+- **Write `spend` by merging** (`metadata = metadata || jsonb_build_object('spend', ...)`),
+  never by replacing `metadata`.
+- **Legacy totals may hold copies.** Before trusting a task's legacy total,
+  look for spans that repeat another span's `firecrawl_credits`:
+  `select task_id, array_agg(id), array_agg(metadata->>'firecrawl_credits') from factory_runs where metadata ? 'firecrawl_credits' and not metadata ? 'spend' group by task_id having count(*) > 1`.
+  Give a copy `metadata.spend = {}` so it counts as nothing.
 - Pass each subagent that may spend its span id and the cap that is left, and
   have it report what it spent so you can write `spend`.
 

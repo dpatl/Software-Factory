@@ -271,27 +271,28 @@ where g.hit;
 -- firecrawl_credits and no spend object are counted as firecrawl_credits.
 create or replace view public.factory_external_spend with (security_invoker = true) as
 with lines as (
-  select r.project, coalesce(r.opportunity_id, t.opportunity_id) as opportunity_id, r.task_id,
-         r.id as run_id, s.key as resource, s.value::numeric as amount
+  select r.project, coalesce(t.opportunity_id, r.opportunity_id) as opportunity_id, r.task_id,
+         r.id as run_id, s.key as resource, s.value::text::numeric as amount
   from public.factory_runs r
   left join public.factory_tasks t on t.id = r.task_id
-  cross join lateral jsonb_each_text(r.metadata->'spend') s
-  where jsonb_typeof(r.metadata->'spend') = 'object'
-    and s.value ~ '^[0-9]+(\.[0-9]+)?$'
+  cross join lateral jsonb_each(case when jsonb_typeof(r.metadata->'spend') = 'object'
+                                     then r.metadata->'spend' else '{}'::jsonb end) s
+  where case when jsonb_typeof(s.value) = 'number' then s.value::text::numeric >= 0 else false end
   union all
-  select r.project, coalesce(r.opportunity_id, t.opportunity_id), r.task_id, r.id, 'firecrawl_credits',
+  select r.project, coalesce(t.opportunity_id, r.opportunity_id), r.task_id, r.id, 'firecrawl_credits',
          (r.metadata->>'firecrawl_credits')::numeric
   from public.factory_runs r
   left join public.factory_tasks t on t.id = r.task_id
-  where not (r.metadata ? 'spend')
+  where jsonb_typeof(r.metadata) = 'object' and not (r.metadata ? 'spend')
     and r.metadata->>'firecrawl_credits' ~ '^[0-9]+(\.[0-9]+)?$'
 )
-select case when grouping(task_id) = 1 then 'opportunity' else 'task' end as level,
+select case when grouping(task_id) = 1 then 'opportunity'
+            when task_id is null then 'no_task' else 'task' end as level,
        project, opportunity_id, task_id, resource, sum(amount) as amount, count(distinct run_id) as spans
 from lines
 group by grouping sets ((project, opportunity_id, task_id, resource), (project, opportunity_id, resource));
 comment on view public.factory_external_spend is
-  'Outside spend per task (level = task) and per opportunity (level = opportunity), summed from each span''s own metadata.spend.';
+  'Outside spend per task (level = task), per opportunity (level = opportunity) and for spans with no task (level = no_task), summed from each span''s own metadata.spend.';
 
 -- Trace gaps, now also catching malformed spend.
 create or replace view public.factory_trace_gaps with (security_invoker = true) as
@@ -309,10 +310,10 @@ cross join lateral (values
   ('left_claims', r.kind = 'command' and r.status <> 'started' and exists (
       select 1 from public.factory_tasks t
       where t.claimed_by_run_id = r.id and t.status in ('in_progress','in_review'))),
-  ('bad_spend', r.metadata ? 'spend' and (
+  ('bad_spend', jsonb_typeof(r.metadata) = 'object' and r.metadata ? 'spend' and (
       jsonb_typeof(r.metadata->'spend') <> 'object'
-      or exists (select 1 from jsonb_each_text(case when jsonb_typeof(r.metadata->'spend') = 'object'
-                                                    then r.metadata->'spend' else '{}'::jsonb end) s
-                 where s.value is null or s.value !~ '^[0-9]+(\.[0-9]+)?$')))
+      or exists (select 1 from jsonb_each(case when jsonb_typeof(r.metadata->'spend') = 'object'
+                                               then r.metadata->'spend' else '{}'::jsonb end) s
+                 where case when jsonb_typeof(s.value) = 'number' then s.value::text::numeric < 0 else true end)))
 ) as g(gap, hit)
 where g.hit;
