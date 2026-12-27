@@ -37,6 +37,25 @@ existed may not have them; use the default then.
 | `opportunity_caps.budget_usd` | 40 | hypothetical spend per opportunity, unless the row sets `budget_usd` |
 | `followups.max_per_task` | 3 | follow-up tasks one task may create |
 | `followups.auto_approve` | `defects` | which follow-ups skip the owner: `defects`, `none` or `all` |
+| `max_concurrent_runs` | 2 | live `/factory-run` invocations allowed at once on this project, counting this one |
+
+## Room to run
+
+After you open the root span, count the other runs on this project that are
+still live:
+
+```sql
+select count(*) from factory_trace_activity a
+where a.project = '<project>' and a.root_status = 'started'
+  and a.root_run_id <> <your root span id>
+  and a.last_activity_at > now() - interval '1 hour' * <autopilot.stale_run_hours>;
+```
+
+If that count is `max_concurrent_runs` or more, close your root span as
+`passed` with the summary `skipped: <n> runs already live`. Start nothing, and
+report which runs are live. The cap limits spend and attention, not
+correctness: two runs that start in the same second can both pass the check,
+and claims still keep them off each other's tasks.
 
 ## Pick the next task
 
@@ -173,6 +192,47 @@ In every case where you go on, give the subagents the earlier attempt's span
 ids. Tell them to read its events, to reuse its partial work (the branch, saved
 files, rows already loaded) instead of redoing it, and to spend only what is
 left of the task's budget.
+
+## Pausing
+
+When the owner says to pause a task ("pause this", "pause task 131"), or to
+pause everything:
+
+1. Launch nothing more for the task. If a subagent for it is running in the
+   background, send it one message: stop at the next safe point, and report
+   what it wrote (commits, files, rows, outside spend). A subagent launched in
+   the foreground has already returned.
+2. Close its open span as `blocked` with the summary `paused by owner` and
+   that report in `metadata`.
+3. Use the guarded update to set `status = 'blocked'` and
+   `claimed_by_run_id = null`, and write in `blocked_reason`:
+   `PAUSED by owner <date>: <what is done, what is left, where the partial work is>. Say "resume task <id>" to continue.`
+   Push the branch if it has commits.
+4. Pausing everything means doing this for each task the run holds, then
+   going to "Finish".
+
+"Resume task <id>" is the owner's answer to that `blocked_reason`: release the
+task as "Answering a blocked task" says, and claim it. A paused attempt does not
+count toward the attempt limit. The resumed attempt starts from the partial
+work the pause recorded, as "Resuming" says.
+
+## Usage limits and other interruptions
+
+A subagent may stop because the session hit a usage or rate limit. The Agent
+tool may also refuse to launch for the same reason. Do not retry in a loop, and
+do not switch to another model to get around the limit.
+
+1. Close the span as `failed` and set `metadata` to
+   `{"interrupted": "usage_limit"}` plus whatever the subagent reported it
+   wrote. Log a `warn` event that says where the partial work is.
+2. Launch nothing more in this run. Release every task you hold to
+   `approved` as "Finish" step 2 says. Then finish the trace and report:
+   `stopped at a usage limit; run /factory-run again after it resets`.
+3. The interrupted attempt does not count toward the attempt limit.
+
+If the session itself dies, its claims stay until `/factory-loop` finds the
+run silent and releases them. They can also be taken over sooner, as
+"Resuming" says.
 
 ## Answering a blocked task
 
@@ -350,8 +410,8 @@ this project that is `in_progress`:
 Steps 3 to 6 may loop. When a task has used `max_attempts_per_task` full attempts
 without passing, go to "Blocked" rather than trying again. A full attempt is one
 that ran its checks or review and failed. An attempt that ended because its run
-was abandoned, stopped at a usage limit or lost the task does not count, even
-though the claim raised `attempts`.
+was abandoned, paused by the owner, stopped at a usage limit or lost the task
+does not count, even though the claim raised `attempts`.
 
 ## Blocked
 

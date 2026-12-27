@@ -174,6 +174,10 @@ never writes another project's rows.
   `config.json` to the folders it owns. Name the project when you run a command:
   `/factory-run web-app`. With more than one project in a repo, a command with
   no project named stops and asks.
+- **Pausing and limits:** say "pause task <id>" and the run stops that task
+  cleanly, records where its partial work is, and parks it as `blocked` until
+  you say "resume task <id>". A run that hits a usage limit releases its tasks
+  and stops; neither counts as a failed attempt.
 - **Two runs at once** are safe: `/factory-run` claims each task in a single
   statement and records the claiming run in `claimed_by_run_id`, so two runs
   never take the same task. Before every agent launch and every write a run
@@ -196,6 +200,8 @@ directly in `factory/`; that still works.
   `clear` or `all`) and how long a run may go without a new span or event
   before it counts as abandoned (`stale_run_hours`).
 - `max_tasks_per_run`: how many tasks one `/factory-run` works through.
+- `max_concurrent_runs`: how many `/factory-run` invocations may be live on
+  the project at once; a run that finds the cap reached stops without starting.
 - `max_review_rounds`: failed reviews a task may have before it is redesigned
   instead of patched again.
 - `opportunity_caps`: default `max_tasks` and `budget_usd` (hypothetical) per
