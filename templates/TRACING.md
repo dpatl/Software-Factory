@@ -32,6 +32,50 @@ later analysis are built on it, so tracing is part of the work, not an extra.
   check or merge you run yourself. If you do not know it, find out before you
   insert the span; do not leave it for later.
 
+## Models: which model runs each agent
+
+The project's `config.json` says which model each agent runs on, in `models`:
+
+```json
+"models": {
+  "default": "claude-opus-5-5",
+  "agents": { "implementer": "claude-sonnet-5-5", "reviewer": "claude-opus-5-5" },
+  "escalate": "claude-opus-5-5"
+}
+```
+
+- **Every subagent launch names its model.** Take `models.agents.<agent>`, or
+  `models.default` when the agent is not listed, and pass its family name
+  (`haiku`, `sonnet`, `opus` or `fable`) as the Agent tool's `model`. Never
+  leave the choice to whatever the session happens to run on.
+- **Record what actually ran.** The span's `model` is the model id the Agent
+  tool or the subagent reports for the run. Only when nothing is reported,
+  record the configured id. A family name can resolve to a newer version than
+  the one configured, and the trace must show the real one.
+- **Check the configured choices.** `models.default`, `models.escalate` and
+  every value in `models.agents` must be keys of `cost.usd_per_million_tokens`.
+  If one is not, stop before launching anything and report the config error.
+  The `note` field is not checked.
+- **Never refuse to record an observed id.** If a model that ran has no row in
+  `cost`, record its id anyway. Price it with the row of the same family (the
+  newest version in the table), and failing that with `cost.default_model`.
+  Log a `warn` event asking for the price to be added.
+- **The reviewer is never weaker than the author.** Order the families
+  haiku < sonnet < opus < fable. The author is the model that wrote the latest
+  commit under review. If the configured `reviewer` ranks below it, launch the
+  reviewer on the author's model and log a `warn` event.
+- **Escalate rework.** Three launches use `models.escalate` when it is set:
+  the implementer after a `CHANGES` verdict, a test sent back to `test-writer`,
+  and the `task-planner` redesign. A failed check goes back to the implementer
+  on the model of its last try. After a redesign, the task starts again on the
+  configured models.
+- **The owner decides.** An owner instruction about models in the conversation
+  ("use Fable for this task") wins for that run. Note it in the root span's
+  `metadata` (`{"model_override": "..."}`). Never change `models` in the config
+  yourself.
+- **No `models` in the config** (a project set up before this setting): every
+  agent runs on your own model, as before, and the span records it.
+
 ## Check the trace before you finish
 
 Before closing the root span, every command runs:
@@ -50,6 +94,7 @@ It must return no rows. Fix what it returns:
 | `no_model` | stage span with no `model` | set the model that did the work |
 | `no_usage` | finished subagent span with no `total_tokens` and no note | record the reported usage, or set `metadata` to `{"usage": "not reported"}` |
 | `root_has_usage` | root span carries tokens or cost | set both to null; totals go in `summary` |
+| `left_claims` | a closed run still holds `in_progress` or `in_review` tasks | finish, block or release each (guarded update, `claimed_by_run_id = null`), with an event saying where the partial work is |
 
 `/factory-status` shows the same view for the whole project.
 
@@ -64,7 +109,8 @@ It must return no rows. Fix what it returns:
   estimate or invent token counts.
 - `est_cost_usd` = `total_tokens` x blended rate / 1,000,000, where the blended
   rate = `assumed_input_share` x input rate + (1 - `assumed_input_share`) x output
-  rate for the span's `model`, all from `cost` in `<project folder>/config.json`.
+  rate for the span's `model`, all from `cost` in `<project folder>/config.json`
+  (for a model with no row of its own, see "Never refuse to record an observed id").
 - This is a hypothetical API cost for comparison between features. It is not a
   bill: the factory runs on a subscription, and the figure ignores prompt-cache
   discounts, so it reads high. The orchestrator's own tokens are not captured.

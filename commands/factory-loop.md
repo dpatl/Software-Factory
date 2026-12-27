@@ -27,21 +27,71 @@ Read `<project folder>/config.json`.
 | Setting | Default | Meaning |
 |---|---|---|
 | `autopilot.approve` | `none` | Which planned tasks this command may approve without the owner: `none` (plans wait for `/factory-approve`), `clear` (see "Approve") or `all` |
-| `autopilot.stale_run_hours` | 3 | A command still `started` after this long is treated as abandoned |
+| `autopilot.stale_run_hours` | 3 | A run with no new span or event for this long is treated as abandoned |
 
 These settings are the owner's standing instruction. Never change them, and
 never act as if `autopilot.approve` were wider than it is.
 
 ## 0. Is another pass running
 
-Select this project's root spans (`kind = 'command'`, `status = 'started'`).
+Select this project's open root spans and their last sign of life:
 
-- One started less than `stale_run_hours` ago: another pass is working. Reply
-  `NEEDS OWNER: no` and "skipped, another run is in progress", and end. Write
-  nothing.
-- Older ones: close them and their open child spans as `failed` with summary
-  "abandoned, closed by /factory-loop", set any task they left `in_progress`
-  back to `approved`, then carry on.
+```sql
+select root_run_id, trace_id, root_started_at, last_activity_at
+from factory_trace_activity
+where project = '<project>' and root_status = 'started';
+```
+
+A run counts as live while its `last_activity_at` (newest span or event) is
+within `stale_run_hours`, however long ago it started: long harvests and
+rate-limited fetches are normal.
+
+- One is live: another pass is working. Reply `NEEDS OWNER: no` and
+  "skipped, another run is in progress", and end. Write nothing.
+- Silent ones are abandoned. Close each with a guarded update, which closes
+  it only while it is still silent, so a run that has just come back to life
+  keeps its work:
+
+  ```sql
+  update factory_runs set status = 'failed', finished_at = now(),
+         summary = 'abandoned, closed by /factory-loop'
+  where id = <root_run_id> and status = 'started'
+    and exists (select 1 from factory_trace_activity a
+                where a.root_run_id = <root_run_id>
+                  and a.last_activity_at < now() - interval '1 hour' * <stale_run_hours>)
+  returning id;
+  ```
+
+  Only if it returns the row, close the run's open child spans the same way
+  and release its tasks:
+
+  ```sql
+  update factory_tasks
+  set status = 'approved', claimed_by_run_id = null, claimed_at = null, updated_at = now()
+  where claimed_by_run_id = <root_run_id> and status in ('in_progress','in_review')
+  returning id, branch;
+  ```
+
+  A task claimed before claims existed has no `claimed_by_run_id`. Release
+  those that have gone just as quiet:
+
+  ```sql
+  update factory_tasks t
+  set status = 'approved', updated_at = now()
+  where t.project = '<project>' and t.claimed_by_run_id is null
+    and t.status in ('in_progress','in_review')
+    and not exists (
+      select 1 from factory_runs s
+      left join factory_events e on e.run_id = s.id
+      where s.task_id = t.id
+        and greatest(s.started_at, s.finished_at, e.at)
+            > now() - interval '1 hour' * <stale_run_hours>)
+  returning id, branch;
+  ```
+
+  For each released task, log an `info` event that names the abandoned run,
+  its branch and its last events, so the next attempt picks up the partial work
+  instead of redoing it. Then carry on.
 
 ## 1. Evaluate
 

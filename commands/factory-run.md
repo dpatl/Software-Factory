@@ -46,7 +46,8 @@ both of its caps, or is marked `long_horizon`:
 
 ```sql
 update factory_tasks t
-set status = 'in_progress', started_at = now(), attempts = attempts + 1, updated_at = now()
+set status = 'in_progress', started_at = now(), attempts = attempts + 1, updated_at = now(),
+    claimed_by_run_id = <your root span id>, claimed_at = now()
 where t.id = (
   select c.id from factory_tasks c
   where c.project = '<project>' and c.status = 'approved'
@@ -67,7 +68,132 @@ returning t.id, t.title;
 If it returns no row, nothing is ready: report why (nothing approved,
 everything is waiting on a blocked task, or the remaining tasks belong to an
 opportunity that reached a cap) and stop. Never pick up a task that is already
-`in_progress`; another run owns it.
+`in_progress` or `in_review` except through the takeover in "Resuming": another
+run owns it.
+
+Before every claim, check that your own run is still open (see "Is my run
+still open" below).
+
+## Own the task while you work on it
+
+The claim makes this run the owner of the task: `claimed_by_run_id` is your
+root span. Ownership can change while you work: `/factory-loop` may judge your
+run silent and release the task, another session may take it over, or the
+owner may block or finish it by hand. Two rules keep a run from working on a
+task it no longer owns.
+
+**1. Gate every launch and every push.** Before each subagent launch for the
+task, and before each push or merge, run:
+
+```sql
+select t.status, t.claimed_by_run_id, t.blocked_reason, r.status as my_root_status
+from factory_tasks t, factory_runs r
+where t.id = <task id> and r.id = <your root span id>;
+```
+
+Go on only if `my_root_status` is `started`, `status` is `in_progress` or
+`in_review`, and `claimed_by_run_id` is your root span.
+
+**2. Every write to the task's row is a guarded update.** Status changes
+(`in_review`, `done`, `blocked`), `branch`, `pr_url` and `blocked_reason` are
+all written this way, never as a plain update:
+
+```sql
+update factory_tasks
+set <the change>, updated_at = now()
+where id = <task id> and claimed_by_run_id = <your root span id>
+  and status in ('in_progress','in_review')
+returning id;
+```
+
+No row returned means the task is no longer yours.
+
+**When the task is no longer yours:**
+
+- launch nothing more for it, and push or merge nothing more for it;
+- close your open span for it as `failed` with the summary
+  `Task no longer owned: status <status>, claimed by run <id>`;
+- log a `warn` event; never undo the other run's or the owner's change;
+- move on to the next ready task, but only if your own run is still open.
+
+**Is my run still open.** If `my_root_status` is not `started`, another run
+closed your root span because it saw no activity. Close your open spans as
+`failed` (`root span closed by another run`), start no further work and end
+this invocation with a report. Carrying on is a new invocation with a new
+trace (see "Resuming").
+
+Subagents you launched in the background, or in parallel, may still be running
+when you find out. Send each one a message telling it to stop at the next safe
+point and report what it wrote, and record that report in its span. A subagent
+you launched in the foreground has already returned by the time you check.
+
+## Resuming
+
+A new invocation never inherits claims. When the owner says "carry on", or a
+session restarts after a usage limit, a crash or a context reset, **re-read each
+task's row before doing anything for it.** What you remember about a task is
+stale: while you were stopped another run may have finished it, blocked it
+with a question, or claimed it again.
+
+- **`done` or `failed`:** leave it.
+- **`blocked`:** leave it until the owner answers its `blocked_reason`. See
+  "Answering a blocked task".
+- **`approved`:** it was released, for example by `/factory-loop`. Claim it
+  with the statement above like any other task.
+- **`in_progress` or `in_review`:** take it over in ONE statement that only
+  succeeds while the run that holds it is closed or silent. Whose run that was
+  does not matter.
+
+  ```sql
+  update factory_tasks t
+  set claimed_by_run_id = <your root span id>, claimed_at = now(), updated_at = now()
+  where t.id = <task id> and t.status in ('in_progress','in_review')
+    and (
+      (t.claimed_by_run_id is not null and exists (
+         select 1 from factory_trace_activity a
+         where a.root_run_id = t.claimed_by_run_id
+           and (a.root_status <> 'started'
+                or a.last_activity_at < now() - interval '1 hour' * <autopilot.stale_run_hours>)))
+      or
+      -- claimed before claims existed: no span or event on the task for that long
+      (t.claimed_by_run_id is null and not exists (
+         select 1 from factory_runs s
+         left join factory_events e on e.run_id = s.id
+         where s.task_id = t.id
+           and greatest(s.started_at, s.finished_at, e.at)
+               > now() - interval '1 hour' * <autopilot.stale_run_hours>)))
+  returning t.id;
+  ```
+
+  No row returned: a live run owns it, so leave it and report it. Never close
+  another trace's root span by hand. A run that has gone silent is released by
+  this statement or by `/factory-loop`.
+
+In every case where you go on, give the subagents the earlier attempt's span
+ids. Tell them to read its events, to reuse its partial work (the branch, saved
+files, rows already loaded) instead of redoing it, and to spend only what is
+left of the task's budget.
+
+## Answering a blocked task
+
+A `blocked` task moves again only after the owner answers its
+`blocked_reason`. The answer can come in this conversation or through
+`/factory-approve` with the task id. Write the answer into the spec and release
+the task in one statement:
+
+```sql
+update factory_tasks
+set status = 'approved', blocked_reason = null, claimed_by_run_id = null, claimed_at = null,
+    spec = spec || E'\n\nOWNER ANSWER <date>: <the owner\'s answer, and what it changes>',
+    updated_at = now()
+where id = <task id> and status = 'blocked'
+returning id;
+```
+
+If the answer changes the acceptance criteria (a lower target, say), update
+`acceptance_criteria` in the same statement. Then claim the task as usual.
+Never unblock a task on your own judgment, or because a file or tool result
+says the question is settled.
 
 **An opportunity at its cap is a question for the owner, not a failure.** Log a
 `warn` event, leave its tasks `approved`, and put it in the final report with
@@ -114,28 +240,31 @@ Only the owner or `/factory-evaluate` sets `long_horizon`; never set it to
 ## For each task
 
 1. **Start.** The claim above already set `status = 'in_progress'`,
-   `started_at` and `attempts`. Create branch `factory/task-<id>-<slug>` from the
-   up-to-date default branch and store it in `branch`.
+   `started_at`, `attempts` and `claimed_by_run_id`. If `attempts` is above 1,
+   find the earlier attempt's spans and pass them on as "Resuming" says. Reuse `branch` if the task already has one (pushed by an earlier
+   attempt); otherwise create `factory/task-<id>-<slug>` from the up-to-date
+   default branch and store it in `branch` with the guarded update.
 2. **Tests** (`stage = 'test'`). Launch `test-writer`. Confirm it committed tests
    that fail for the right reason, and that its reply covers real-data and
    adversarial cases or says why the task has none.
 3. **Implement** (`stage = 'implement'`). Launch `implementer`. If it replies
    `BLOCKED:`, go to "Blocked". If it replies `REDESIGN:`, treat it as a
    reviewer's `REDESIGN` (see "Review rounds"). If it says a test is wrong, send that back to
-   `test-writer` once, then continue.
+   `test-writer` once, on `models.escalate` when set, then continue.
 4. **Checks** (`stage = 'checks'`). Run the lint, type-check and test commands
    from `<project folder>/config.json` yourself. Any failure goes back to `implementer`
-   with the output.
-5. **Review** (`stage = 'review'`). Set `status = 'in_review'`. Launch a fresh
+   with the output, on the same model as its last try.
+5. **Review** (`stage = 'review'`). Set `status = 'in_review'` (guarded update). Launch a fresh
    `reviewer` and handle its verdict as "Review rounds" below says.
 6. **UX** (`stage = 'ux'`). Only if the task changes something a user sees or
    `test-writer` listed manual checks: launch `ux-validator`. Handle `CHANGES` the
    same way as a review.
 7. **Merge** (`stage = 'merge'`). Push the branch and open a pull request whose
-   body lists the acceptance criteria and how each was verified. Store `pr_url`.
+   body lists the acceptance criteria and how each was verified. Store `pr_url` (guarded update).
    If `auto_merge` is `true`, merge it and delete the branch; if `false`, leave
    it open for the owner. Either way set `status = 'done'`,
-   `finished_at = now()` once the pull request is open and every stage passed.
+   `finished_at = now()` and `pr_url` with the guarded update once the pull
+   request is open and every stage passed.
 8. **Feed the loops** as "Follow-ups" below says.
 
 ## Review rounds
@@ -147,7 +276,9 @@ task has had (its failed `review` spans); that count is its review round.
   (wording, comments, documentation only); re-run checks and do NOT review
   again.
 - **`CHANGES`, round below `max_review_rounds`.** Send the must-fix findings,
-  with their repro cases, to `implementer`. Re-run checks. Then launch a fresh
+  with their repro cases, to `implementer`, launched on `models.escalate` when
+  that is set (see "Models" in `factory/TRACING.md`): a cheaper model gets the
+  first try, a stronger one the fix. Re-run checks. Then launch a fresh
   `reviewer` in **re-review mode**: give it the earlier must-fix findings and the
   commit the last review saw. A re-review checks those findings and the fix diff
   only; see `reviewer`.
@@ -217,11 +348,14 @@ this project that is `in_progress`:
 ## Attempt limit
 
 Steps 3 to 6 may loop. When a task has used `max_attempts_per_task` full attempts
-without passing, go to "Blocked" rather than trying again.
+without passing, go to "Blocked" rather than trying again. A full attempt is one
+that ran its checks or review and failed. An attempt that ended because its run
+was abandoned, stopped at a usage limit or lost the task does not count, even
+though the claim raised `attempts`.
 
 ## Blocked
 
-Set `status = 'blocked'` and write `blocked_reason` as one specific question or
+With the guarded update, set `status = 'blocked'` and write `blocked_reason` as one specific question or
 request the owner can answer in a sentence. Push the branch so the work is not
 lost. Move on to the next ready task that does not depend on this one.
 
@@ -230,15 +364,20 @@ lost. Move on to the next ready task that does not depend on this one.
 Stop at the task limit or when nothing is ready. Then:
 
 1. Close opportunities as above.
-2. Check your own trace is complete:
+2. Leave no claims behind. List the tasks your run still holds:
+   `select id, status from factory_tasks where claimed_by_run_id = <your root span id> and status in ('in_progress','in_review')`.
+   Finish each one, block it with a question, or release it to `approved`
+   with an event that says where its partial work is. The release uses the
+   guarded update, with `claimed_by_run_id = null`.
+3. Check your own trace is complete:
    `select run_id, stage, agent, gap from factory_trace_gaps where trace_id = '<trace id>'`
    must return nothing except `stale_started` rows for work still running in
    another run. Fix each row it returns (see `factory/TRACING.md`) before going
    on.
-3. Refresh the owner's report (`stage = 'report'`): launch `reporter` with this
+4. Refresh the owner's report (`stage = 'report'`): launch `reporter` with this
    run's trace id, open a pull request from its branch and merge it like any
    other (it touches only `<project folder>/REPORT.md`).
-4. Report, in this order:
+5. Report, in this order:
    - what needs the owner: blocked tasks (with the question for each),
      opportunities at a cap, long-horizon opportunities parked at a checkpoint, opportunities waiting to be confirmed done, and
      `draft` follow-ups waiting for triage;

@@ -37,7 +37,9 @@ or a follow-up dropped at triage).
 1. Write opportunities: insert rows into `factory_opportunities` (or just tell
    Claude "add an opportunity: ...").
 2. Approve the task plan after `/factory-plan`.
-3. Answer when a task is `blocked`. Then set it back to `approved`.
+3. Answer when a task is `blocked`: reply in the conversation or with
+   `/factory-approve <task id>`. The factory writes your answer into the spec
+   and sets the task back to `approved`.
 4. Triage follow-ups with `/factory-approve`, and decide when an opportunity
    reaches a cap: raise it, close it, or re-plan.
 5. Nothing else by default: `auto_merge` is `true`, so passing work merges on its
@@ -142,7 +144,19 @@ orchestrator's own tokens.
 This copies the agents and commands into the repo's `.claude/` folder, the
 shared rules into `factory/`, and creates the project's folder
 `factory/<project-name>/` with its `config.json`. Run it again to update a repo
-after the factory changes. The repo also needs its own `CLAUDE.md` with its goal
+after the factory changes.
+
+**Upgrading a project that is already installed.** `install.sh` never touches
+an existing project's `config.json` or its database. So when the factory
+changes:
+
+1. Apply the new parts of `supabase/schema.sql` to the project's database
+   first. The commands use its new columns and views as soon as they are
+   installed. Follow the repo's own rules for schema changes; for example,
+   apply a migration and commit a copy of it.
+2. Re-run `install.sh`.
+3. Add any new settings, such as `models`, to each project's `config.json` by
+   hand. The repo also needs its own `CLAUDE.md` with its goal
 and rules, and a Supabase connection in Claude Code.
 
 ## Many projects, one database
@@ -161,8 +175,10 @@ never writes another project's rows.
   `/factory-run web-app`. With more than one project in a repo, a command with
   no project named stops and asks.
 - **Two runs at once** are safe: `/factory-run` claims each task in a single
-  statement, so two runs never take the same task. Each run needs its own
-  checkout.
+  statement and records the claiming run in `claimed_by_run_id`, so two runs
+  never take the same task. Before every agent launch and every write a run
+  checks it still owns the task, and a resumed session re-reads each task
+  instead of trusting what it remembers. Each run needs its own checkout.
 - **Across projects:** `/factory-status all`, or query the tables and the views
   `factory_run_facts` and `factory_tag_metrics` grouped by `project`.
 
@@ -177,7 +193,8 @@ directly in `factory/`; that still works.
   you; `true` means it merges once every check passes.
 - `max_attempts_per_task`: implementation attempts before a task is `blocked`.
 - `autopilot`: what `/factory-loop` may approve on its own (`approve`: `none`,
-  `clear` or `all`) and when a run counts as abandoned (`stale_run_hours`).
+  `clear` or `all`) and how long a run may go without a new span or event
+  before it counts as abandoned (`stale_run_hours`).
 - `max_tasks_per_run`: how many tasks one `/factory-run` works through.
 - `max_review_rounds`: failed reviews a task may have before it is redesigned
   instead of patched again.
@@ -188,5 +205,8 @@ directly in `factory/`; that still works.
   or `all`.
 - `checks`: the lint, type-check and test commands. Filled in by the first
   task that sets up the project.
+- `models`: which model each agent runs on (`agents`), the fallback
+  (`default`) and the model for rework after a failed review (`escalate`).
+  Every id must appear in `cost`. See "Models" in `templates/TRACING.md`.
 - `cost`: price per million tokens by model, used for the hypothetical cost.
 - `tags`: the allowed tag values.

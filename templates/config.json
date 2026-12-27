@@ -18,6 +18,21 @@
     "approve": "none",
     "stale_run_hours": 3
   },
+  "models": {
+    "default": "claude-opus-5-5",
+    "agents": {
+      "opportunity-evaluator": "claude-opus-5-5",
+      "task-planner": "claude-opus-5-5",
+      "test-writer": "claude-opus-5-5",
+      "implementer": "claude-sonnet-5-5",
+      "reviewer": "claude-opus-5-5",
+      "ux-validator": "claude-opus-5-5",
+      "codebase-mapper": "claude-sonnet-5-5",
+      "reporter": "claude-sonnet-5-5"
+    },
+    "escalate": "claude-opus-5-5",
+    "note": "Judgment stages (evaluate, plan, test design, review) on Opus; volume stages on Sonnet; rework escalates to Opus. Fable only by owner choice."
+  },
   "checks": {
     "lint": null,
     "typecheck": null,
@@ -40,7 +55,7 @@
         "output": 10
       }
     },
-    "note": "Hypothetical API list prices, read 2026-11-27. Update when prices change."
+    "note": "Hypothetical API list prices per million tokens, read 2026-11-27. A model with no row of its own is priced by the newest row of its family, else by default_model. Update when prices change."
   },
   "tags": {
     "area": [
