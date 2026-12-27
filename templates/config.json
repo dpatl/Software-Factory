@@ -26,7 +26,7 @@
       "test-writer": "claude-opus-5-5",
       "implementer": "claude-sonnet-5-5",
       "reviewer": "claude-opus-5-5",
-      "ux-validator": "claude-sonnet-5-5",
+      "ux-validator": "claude-opus-5-5",
       "codebase-mapper": "claude-sonnet-5-5",
       "reporter": "claude-sonnet-5-5"
     },
@@ -53,13 +53,9 @@
       "claude-sonnet-5-5": {
         "input": 2,
         "output": 10
-      },
-      "claude-haiku-5-5": {
-        "input": 0.1,
-        "output": 0.5
       }
     },
-    "note": "Hypothetical API list prices, read 2026-11-27. Update when prices change."
+    "note": "Hypothetical API list prices per million tokens, read 2026-11-27. A model with no row of its own is priced by the newest row of its family, else by default_model. Update when prices change."
   },
   "tags": {
     "area": [

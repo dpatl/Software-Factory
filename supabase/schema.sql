@@ -201,7 +201,8 @@ left join (
 ) r on r.opportunity_id = o.id;
 
 -- Spans that break the tracing rules. Every command checks this is empty for its
--- own trace before it finishes.
+-- own trace before it finishes. (Superseded by the definition further down,
+-- which adds left_claims; kept so the file still runs top to bottom.)
 create or replace view public.factory_trace_gaps with (security_invoker = true) as
 select r.id as run_id, r.project, r.trace_id, r.kind, r.stage, r.agent, r.started_at, g.gap
 from public.factory_runs r
@@ -234,8 +235,11 @@ create index if not exists factory_tasks_claimed_by_run_id_idx on public.factory
 create or replace view public.factory_trace_activity with (security_invoker = true) as
 select r.trace_id, r.project, r.id as root_run_id, r.status as root_status, r.started_at as root_started_at,
        greatest(
-         max(c.started_at), max(c.finished_at),
-         (select max(e.at) from public.factory_events e where e.trace_id = r.trace_id)
+         r.started_at, max(c.started_at), max(c.finished_at),
+         (select max(e.at) from public.factory_events e
+          where e.trace_id = r.trace_id
+             or e.run_id = r.id
+             or e.run_id in (select c2.id from public.factory_runs c2 where c2.trace_id = r.trace_id))
        ) as last_activity_at
 from public.factory_runs r
 left join public.factory_runs c on c.trace_id = r.trace_id
