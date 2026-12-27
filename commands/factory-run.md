@@ -37,6 +37,31 @@ existed may not have them; use the default then.
 | `opportunity_caps.budget_usd` | 40 | hypothetical spend per opportunity, unless the row sets `budget_usd` |
 | `followups.max_per_task` | 3 | follow-up tasks one task may create |
 | `followups.auto_approve` | `defects` | which follow-ups skip the owner: `defects`, `none` or `all` |
+| `autopilot.stale_run_hours` | 3 | hours without a new span or event after which a run counts as silent |
+| `max_concurrent_runs` | 2 | live `/factory-run` invocations allowed at once on this project, counting this one |
+
+## Room to run
+
+After you open the root span, count the other runs on this project that are
+still live:
+
+```sql
+select count(*) from factory_trace_activity a
+join factory_runs r on r.id = a.root_run_id and r.stage = 'run'
+where a.project = '<project>' and a.root_status = 'started'
+  and a.root_run_id <> <your root span id>
+  and a.last_activity_at > now() - interval '1 hour' * <autopilot.stale_run_hours>;
+```
+
+If that count is `max_concurrent_runs` or more, close your root span as
+`passed` with the summary `skipped: <n> runs already live`. Start nothing, and
+report which runs are live. The cap limits spend and attention, not
+correctness: two runs that start in the same second can both pass the check,
+and claims still keep them off each other's tasks.
+
+A session restarting after a crash may see its own earlier root as still live.
+If you are continuing a trace you know is yours (its id is in your root span's
+`metadata.continues`), do not count it.
 
 ## Pick the next task
 
@@ -174,6 +199,75 @@ ids. Tell them to read its events, to reuse its partial work (the branch, saved
 files, rows already loaded) instead of redoing it, and to spend only what is
 left of the task's budget.
 
+## Pausing
+
+When the owner says to pause a task ("pause this", "pause task 131"), or to
+pause everything, first read the task's row. Then act on what you find.
+
+**Held by this run** (`claimed_by_run_id` is your root span):
+
+1. Launch nothing more for the task. If a subagent for it is running in the
+   background, send it one message: stop at the next safe point, and report
+   what it wrote (commits, files, rows, outside spend). Wait for that report.
+   If none comes, note "no report" and check the branch and tables yourself. A
+   subagent launched in the foreground has already returned.
+2. Push the branch if it has commits. Do this now, while the task is still
+   yours.
+3. Close its open span as `blocked` with the summary `paused by owner`.
+   Merge into its `metadata` the report, its own `spend`, and
+   `"usage": "not reported"` when no usage came back
+   (`metadata = metadata || jsonb_build_object(...)`).
+4. Use the guarded update to set `status = 'blocked'` and
+   `claimed_by_run_id = null`, and write in `blocked_reason`:
+   `PAUSED by owner <date>: <what is done, what is left, where the partial work is>. Say "resume task <id>" to continue.`
+5. Go on to the next ready task, unless the owner paused everything. In that
+   case do steps 1 to 4 for each task the run holds, then go to "Finish".
+
+**`approved` or `draft`** (not started yet): park it so no run picks it up.
+
+```sql
+update factory_tasks
+set status = 'blocked', updated_at = now(),
+    blocked_reason = 'PAUSED by owner <date> before it started. Say "resume task <id>" to continue.'
+where id = <task id> and status in ('approved','draft')
+returning id;
+```
+
+**Held by another live run:** write nothing. Tell the owner which trace holds
+the task, so they can pause it in that session.
+
+**Resume.** "Resume task <id>" is the owner's answer to the PAUSED reason.
+Release the task with the statement in "Answering a blocked task", and keep the
+pause note: set `spec = spec || E'\n\nRESUMED <date>. Pause note: ' || blocked_reason`
+before `blocked_reason` is cleared. If a `/factory-run` with an open root span
+is live in this conversation, claim this task by id: use the claim statement
+with `where t.id = <task id> and t.status = 'approved'` in place of the
+subquery. Otherwise leave it `approved` for the next `/factory-run`. Never
+claim a task without an open root span. A paused attempt does not count toward
+the attempt limit. The resumed attempt starts from the pause note, as
+"Resuming" says.
+
+## Usage limits and other interruptions
+
+A subagent may stop because the session hit a usage or rate limit. The Agent
+tool may also refuse to launch for the same reason. Do not retry in a loop, and
+do not switch to another model to get around the limit. Further model calls may
+fail too, so do the important writes first:
+
+1. Release every task you hold to `approved`, as "Finish" step 2 says.
+2. Close the interrupted span as `blocked` (not `failed`, so it does not count
+   as a failed review or attempt). Merge into its `metadata`
+   `{"interrupted": "usage_limit", "usage": "not reported"}`, plus its own
+   `spend` and whatever the subagent reported it wrote.
+3. Log a `warn` event that says where the partial work is.
+4. Close the root span as `failed` with the summary
+   `stopped at a usage limit; run /factory-run again after it resets`.
+5. Skip the other "Finish" steps, and launch nothing.
+
+If even this fails, the claims stay until `/factory-loop` finds the run silent,
+or until a later run takes them over as "Resuming" says. The interrupted
+attempt does not count toward the attempt limit.
+
 ## Answering a blocked task
 
 A `blocked` task moves again only after the owner answers its
@@ -270,7 +364,8 @@ Only the owner or `/factory-evaluate` sets `long_horizon`; never set it to
 ## Review rounds
 
 The first review of a task is a full review. Count every `CHANGES` verdict the
-task has had (its failed `review` spans); that count is its review round.
+task has had (its failed `review` spans; spans closed as `blocked` by a pause
+or an interruption do not count); that count is its review round.
 
 - **`PASS`.** Continue. `[nit]` findings go to `implementer` in one short pass
   (wording, comments, documentation only); re-run checks and do NOT review
@@ -350,14 +445,14 @@ this project that is `in_progress`:
 Steps 3 to 6 may loop. When a task has used `max_attempts_per_task` full attempts
 without passing, go to "Blocked" rather than trying again. A full attempt is one
 that ran its checks or review and failed. An attempt that ended because its run
-was abandoned, stopped at a usage limit or lost the task does not count, even
-though the claim raised `attempts`.
+was abandoned, paused by the owner, stopped at a usage limit or lost the task
+does not count, even though the claim raised `attempts`.
 
 ## Blocked
 
-With the guarded update, set `status = 'blocked'` and write `blocked_reason` as one specific question or
-request the owner can answer in a sentence. Push the branch so the work is not
-lost. Move on to the next ready task that does not depend on this one.
+Push the branch first so the work is not lost; the task is still yours. Then,
+with the guarded update, set `status = 'blocked'` and write `blocked_reason` as
+one specific question or request the owner can answer in a sentence. Move on to the next ready task that does not depend on this one.
 
 ## Finish
 
