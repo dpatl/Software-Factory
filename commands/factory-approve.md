@@ -35,7 +35,20 @@ The one exception is `/factory-loop`, which approves only what the owner's
    the decision first and write the answer into the spec.
 3. Set those tasks to `status = 'approved'`, `updated_at = now()`.
 4. Set each affected opportunity from `planned` to `in_progress`.
-5. Say how many tasks are approved and that `/factory-run` will start on them.
+5. For each opportunity step 4 moved to `in_progress`, add its first written
+   report: one row in `factory_plan_reports` with `kind = 'plan'`, `run_id`
+   null, and text as dollar-quoted literals (`$r$ ... $r$`). Never update or
+   delete a row in that table.
+   - `headline`: one sentence, 200 characters at most: how many tasks were
+     approved and what the plan delivers.
+   - `what_changed`: the decisions the owner made at approval, if any.
+   - `how_tested`: how the plan will be verified, from the tasks' acceptance
+     criteria, in two or three sentences.
+   - `finish_line`: one object per item of `done_criteria`, in order:
+     `{"criterion": "...", "met": null, "evidence": "not checked yet"}`.
+   - `needs_owner`: drafts of this opportunity still waiting, if any.
+   - `up_next`: the approved tasks in the order they will run.
+6. Say how many tasks are approved and that `/factory-run` will start on them.
 
 **Blocked tasks.** If an id given is a `blocked` task, show its
 `blocked_reason` and ask the owner for the answer, unless they gave it with the

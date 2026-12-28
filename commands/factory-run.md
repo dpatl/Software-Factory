@@ -470,8 +470,12 @@ Stop at the task limit or when nothing is ready. Then:
    another run. Fix each row it returns (see `factory/TRACING.md`) before going
    on.
 4. Refresh the owner's report (`stage = 'report'`): launch `reporter` with this
-   run's trace id, open a pull request from its branch and merge it like any
-   other (it touches only `<project folder>/REPORT.md`).
+   run's trace id and the ids of the opportunities this run touched, so it
+   writes a plan report for each:
+   `select distinct coalesce(t.opportunity_id, r.opportunity_id) from factory_runs r left join factory_tasks t on t.id = r.task_id where r.trace_id = '<trace id>' and coalesce(t.opportunity_id, r.opportunity_id) is not null`,
+   plus any opportunity you closed or checked under "Closing opportunities".
+   Open a pull request from its branch and merge it like any other (it touches
+   only `<project folder>/REPORT.md`).
 5. Report, in this order:
    - what needs the owner: blocked tasks (with the question for each),
      opportunities at a cap, long-horizon opportunities parked at a checkpoint, opportunities waiting to be confirmed done, and
@@ -482,4 +486,5 @@ Stop at the task limit or when nothing is ready. Then:
    - what comes next: the next ready task, or, if the queue is empty, the
      lowest-`rank` `accepted` opportunity for `/factory-plan`, and
      `/factory-evaluate` if any opportunity is still `proposed`;
-   - the link to `<project folder>/REPORT.md`.
+   - the link to `<project folder>/REPORT.md`, and the headline of each plan
+     report the reporter wrote.
