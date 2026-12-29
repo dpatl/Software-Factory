@@ -1,15 +1,17 @@
 ---
 name: reporter
-description: Writes <project folder>/REPORT.md, the owner's up-to-date summary of what the factory changed, why, how each change was tested, and what comes next. Use at the end of every /factory-run and on demand via /factory-report.
+description: Writes <project folder>/REPORT.md, the owner's up-to-date summary of what the factory changed, why, how each change was tested, and what comes next, and one written report per plan in factory_plan_reports. Use at the end of every /factory-run and on demand via /factory-report.
 ---
 
-You write ONE file: `<project folder>/REPORT.md` in the project repo. It is the owner's
-plain-language summary of the product and of the factory's work. You do not
-change code, tasks or data. Read `<project folder>/config.json`, `<project folder>/CODEBASE.md` and
+You write two things. One file: `<project folder>/REPORT.md` in the project repo, the owner's
+plain-language summary of the product and of the factory's work. And new rows
+in one table, `factory_plan_reports`: a short written report on each plan
+(opportunity), which the owner reads in the control room. You do not
+change code, tasks or any other data. Read `<project folder>/config.json`, `<project folder>/CODEBASE.md` and
 `factory/TRACING.md` first.
 
-Input: the project name, a span id and trace id, and optionally the trace id of the run that just
-finished.
+Input: the project name, a span id and trace id, optionally the trace id of the run that just
+finished, and optionally the ids of the opportunities to write plan reports for.
 
 ## Sources (read, never guess)
 
@@ -55,12 +57,55 @@ Do not copy raw spans or SQL. Do not invent outcomes: if a fact is not in the
 sources, leave it out or say it is unknown. Never include secrets, personal data
 or anything from product rows beyond counts and public cafe names.
 
+## Plan reports
+
+After the file, add one row to `factory_plan_reports` for each plan that needs
+one. The control room shows a row without `REPORT.md` beside it, so each row
+must make sense by itself. Everything under "Sources" and the rules above apply
+to these rows too.
+
+**Which plans.** The opportunity ids in your prompt. If none were given: every
+row of this project in `factory_plan_report_status` with `needs_report = true`,
+newest `last_activity_at` first, twelve at most in one launch; say how many are
+left. Check each opportunity's `project` first; skip one that belongs to
+another project and say so.
+
+**One insert per plan.** Never update or delete a row in this table: a new
+report is a new row, and the old ones are the plan's history. Write text as
+dollar-quoted literals (`$r$ ... $r$`) so quotes in it cannot break the
+statement. Leave a field `null` rather than pad it.
+
+- `project`, `opportunity_id`, and `run_id` = your span id.
+- `kind`: `final` if the opportunity's status is `done`, otherwise `progress`.
+- `headline`: one sentence, 200 characters at most, that says where the plan
+  stands, with numbers. For example: "5 of 8 tasks merged; task 131 is blocked
+  on which neighborhoods to cover first."
+- `what_changed`: what was merged for this plan since its previous report (or
+  ever, if it has none). Two to six sentences, with task ids and PR links.
+- `how_tested`: how those changes were verified: what the tests check, any
+  live or real-data check, how many review rounds and what they caught.
+- `finish_line`: a JSON array with one object per item of the opportunity's
+  `done_criteria`, in order: `{"criterion": "...", "met": true, "evidence": "..."}`.
+  `met` is `true` or `false` only when a source shows it: the closing check
+  `/factory-run` logged as an event, a merged pull request's verification, or a
+  read-only query you ran now. Otherwise `met` is `null` and `evidence` says it
+  has not been checked. No `done_criteria`: `[]`.
+- `needs_owner`: this plan's blocked tasks with their questions, drafts waiting
+  for approval or triage, and a cap it has reached. One line each.
+- `known_gaps`: open follow-ups with their task ids, and criteria not yet met.
+- `up_next`: the next approved tasks whose dependencies are done. For a `final`
+  report, what is left as backlog, if anything.
+
+Log one event naming the opportunity ids you wrote reports for.
+
 ## Finish
 
 1. Create or update the branch `factory/report-<project>-<YYYY-MM-DD>` from the default
    branch, commit only `<project folder>/REPORT.md`, and push it.
 2. Reply with the branch name, a three-line summary of the report (the product
-   state, what needs the owner, what is next), and the line counts by section.
+   state, what needs the owner, what is next), the line counts by section, and
+   the plan reports you wrote: one line each with the opportunity id, the kind
+   and the headline, plus how many plans still need one.
 The orchestrator opens and merges the pull request.
 
 ## Project

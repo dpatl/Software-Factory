@@ -18,9 +18,9 @@ opportunities ──► evaluate ──► plan ──► [you approve] ──�
 |---|---|---|---|
 | Evaluate | `/factory-evaluate` | `opportunity-evaluator` | Scores each `proposed` opportunity 1-5 on return, cost and risk; marks it `accepted` or `rejected` with notes; writes its finish line and caps; ranks the open ones. |
 | Plan | `/factory-plan` | `codebase-mapper`, `task-planner` | Refreshes the project's `CODEBASE.md`, then breaks accepted opportunities into `draft` tasks with dependencies and acceptance criteria. Stops for your approval. |
-| Approve | `/factory-approve` | none | You approve the plan. `draft` tasks become `approved`. |
-| Run | `/factory-run` | `test-writer`, `implementer`, `reviewer`, `ux-validator`, `reporter` | Works through approved tasks whose dependencies are done, then refreshes the project's `REPORT.md`. |
-| Report | `/factory-report` | `reporter` | Rewrites the project's `REPORT.md`: where the product stands, what needs you, each recent change with why it was made and how it was tested, and what is next. |
+| Approve | `/factory-approve` | none | You approve the plan. `draft` tasks become `approved`, and the plan gets its first written report. |
+| Run | `/factory-run` | `test-writer`, `implementer`, `reviewer`, `ux-validator`, `reporter` | Works through approved tasks whose dependencies are done, then refreshes the project's `REPORT.md` and writes a report on each plan the run touched. |
+| Report | `/factory-report` | `reporter` | Rewrites the project's `REPORT.md`: where the product stands, what needs you, each recent change with why it was made and how it was tested, and what is next. Also writes a report for every plan whose report is missing or out of date. |
 | Loop | `/factory-loop` | all of the above | One unattended pass: evaluate, plan, approve what `autopilot.approve` allows, run, then list what is waiting on you. Made for a schedule. |
 | Status | `/factory-status` | none | Prints where everything stands. |
 
@@ -132,7 +132,7 @@ orchestrator's own tokens.
 - `templates/config.json` - starting settings for a project.
 - `templates/TRACING.md` - the tracing, cost and tagging rules every agent follows.
 - `templates/PROJECTS.md` - the rules that keep projects apart.
-- `supabase/schema.sql` - the state tables.
+- `supabase/schema.sql` - the state tables, including `factory_plan_reports`, the written report on each plan.
 - `install.sh` - copies agents and commands into a project.
 
 ## Using the factory on a project

@@ -31,7 +31,7 @@ not installed in this repo. `factory/TRACING.md` and this file are shared.
 ## Scope rules
 
 1. **Rows.** Every read of `factory_opportunities`, `factory_tasks`,
-   `factory_runs` and `factory_events` that selects work to do filters on
+   `factory_runs`, `factory_events` and `factory_plan_reports` that selects work to do filters on
    `project = '<project>'`. Every insert sets `project` to the same value. Before
    acting on an opportunity or task id you were given, check its `project`
    matches; if it does not, stop and report it instead of doing the work.

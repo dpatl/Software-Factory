@@ -130,7 +130,7 @@ apply.
 Follow-up tasks (`created_by = 'validator'`) are never approved here; the
 `followups.auto_approve` rule in `/factory-run` already decides those.
 
-For what you approve, do steps 3 and 4 of `/factory-approve`, and log one event
+For what you approve, do steps 3 to 5 of `/factory-approve`, and log one event
 per task: "Approved by autopilot (`autopilot.approve` = <value>)". This setting
 is the owner's say-so that `/factory-approve` requires.
 
